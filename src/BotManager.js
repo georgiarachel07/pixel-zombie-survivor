@@ -1,7 +1,7 @@
-import { HEROES, WEAPONS, WEAPON_FAMILY } from "./data.js?v=3.1.0";
-import { LINES, CLASS_LINES, pick } from "./story.js?v=3.1.0";
-import { drawHero } from "./Sprites.js?v=3.1.0";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.1.0";
+import { HEROES, WEAPONS, WEAPON_FAMILY } from "./data.js?v=3.2.0";
+import { LINES, CLASS_LINES, pick } from "./story.js?v=3.2.0";
+import { drawHero } from "./Sprites.js?v=3.2.0";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.2.0";
 // v3.1 Left 4 Dead-style survivor bots. Each bot is another survivor class with its own signature
 // weapon (fired through WeaponSystem.fire), health, downed/revive state and voice. They never idle:
 // they hold formation, kite or engage, focus bosses, revive the downed (you included), toss potions
@@ -88,10 +88,25 @@ export class BotManager {
   canRevivePlayer() {
     return this.alive.length > 0;
   }
+  /** v3.2: the downed squad member (survivor or teammate) closest to a bot, if any. */
+  downedMember(b) {
+    const players = this.game.members ? this.game.members.map((m) => m.player) : [this.game.player];
+    let best = null,
+      bd = Infinity;
+    for (const pl of players)
+      if (pl.downed && !pl.dead) {
+        const d = Math.hypot(pl.x - b.x, pl.y - b.y);
+        if (d < bd) {
+          bd = d;
+          best = pl;
+        }
+      }
+    return best;
+  }
   /** The bot the survivor can talk to: close by and no zombies nearby. */
-  talkTarget() {
+  talkTarget(who = null) {
     const g = this.game,
-      p = g.player;
+      p = who || g.player;
     if (g.enemies?.hash?.nearest?.(p.x, p.y, 120)) return null;
     return this.list.find((b) => !b.dead && !b.downed && Math.hypot(b.x - p.x, b.y - p.y) < 36) || null;
   }
@@ -162,10 +177,11 @@ export class BotManager {
       // ---- choose a goal ----
       let gx, gy, task = "formation";
       const downedBot = this.list.find((o) => o !== b && o.downed && !o.dead && Math.hypot(o.x - b.x, o.y - b.y) < 450);
-      if (p.downed) {
+      const downedPl = this.downedMember(b);
+      if (downedPl) {
         task = "revive-player";
-        gx = p.x;
-        gy = p.y;
+        gx = downedPl.x;
+        gy = downedPl.y;
       } else if (downedBot) {
         task = "revive-bot";
         gx = downedBot.x;
@@ -195,10 +211,11 @@ export class BotManager {
           }
         }
         // toss a healing potion to a hurt survivor
-        if (p.hp < p.maxHp * 0.4 && b.tossCool <= 0 && Math.hypot(p.x - b.x, p.y - b.y) < 200) {
+        const hurt = (g.members ? g.members.map((m) => m.player) : [p]).find((pl) => !pl.downed && !pl.dead && pl.hp < pl.maxHp * 0.4 && Math.hypot(pl.x - b.x, pl.y - b.y) < 200);
+        if (hurt && b.tossCool <= 0) {
           b.tossCool = 45;
-          g.pickups?.drop?.(p.x + 10, p.y + 6, "potion", 0, { item: "heal" });
-          g.fx?.ring?.(p.x, p.y, 16, "#e0455a", 0.5);
+          g.pickups?.drop?.(hurt.x + 10, hurt.y + 6, "potion", 0, { item: "heal" });
+          g.fx?.ring?.(hurt.x, hurt.y, 16, "#e0455a", 0.5);
           this.say(b, pick(LINES.toss, this.rand));
         }
       }
@@ -249,7 +266,7 @@ export class BotManager {
       const progressed = Math.hypot(b.x - bx, b.y - by) > b.speed * dt * 0.25;
       b.stuck = b.moving && !progressed ? (b.stuck || 0) + dt : 0;
       const far = Math.hypot(p.x - b.x, p.y - b.y);
-      if (far > 420 || (b.stuck > 1.2 && far > 90) || (task === "revive-player" && far > 240)) {
+      if (far > 420 || (b.stuck > 1.2 && far > 90) || (task === "revive-player" && downedPl === p && far > 240)) {
         const s2 = g.world?.safePoint ? g.world.safePoint(p.x - p.facing * 26, p.y + 14, b.radius) : { x: p.x - 26, y: p.y + 14 };
         b.x = s2.x;
         b.y = s2.y;
@@ -258,11 +275,11 @@ export class BotManager {
       }
       // revive progress (bots standing on the downed)
       b.reviveBy = null;
-      if (task === "revive-player" && Math.hypot(p.x - b.x, p.y - b.y) < 24) {
-        b.reviveBy = p;
-        p.revive = (p.revive || 0) + dt;
-        if (p.revive === dt) this.say(b, pick(LINES.reviving, this.rand));
-        if (p.revive >= REVIVE_TIME) this.revivePlayer(b);
+      if (task === "revive-player" && downedPl && Math.hypot(downedPl.x - b.x, downedPl.y - b.y) < 24) {
+        b.reviveBy = downedPl;
+        downedPl.revive = (downedPl.revive || 0) + dt;
+        if (downedPl.revive === dt) this.say(b, pick(LINES.reviving, this.rand));
+        if (downedPl.revive >= REVIVE_TIME) this.revivePlayer(b, downedPl);
       } else if (task === "revive-bot" && downedBot && Math.hypot(downedBot.x - b.x, downedBot.y - b.y) < 24) {
         b.reviveBy = downedBot;
         downedBot.revive += dt;
@@ -336,14 +353,14 @@ export class BotManager {
     this.say(b, pick(LINES.revived, this.rand));
     this.game.fx?.ring?.(b.x, b.y, 22, "#a6db97", 0.6);
   }
-  revivePlayer(bot) {
+  revivePlayer(bot, who = null) {
     const g = this.game,
-      p = g.player;
+      p = who || g.player;
     p.downed = false;
     p.revive = 0;
     p.hp = Math.round(p.maxHp * 0.35);
     p.invulnerable = 2;
-    g.toast?.(`${bot.name.toUpperCase()} GOT YOU UP`, 2.5);
+    g.toast?.(`${bot.name.toUpperCase()} GOT ${p === g.player ? "YOU" : (p.member?.name || "A TEAMMATE").toUpperCase()} UP`, 2.5);
     g.fx?.ring?.(p.x, p.y, 26, "#a6db97", 0.7);
   }
   draw(ctx, cx, cy, time) {

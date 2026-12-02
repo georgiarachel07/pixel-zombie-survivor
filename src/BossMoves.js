@@ -18,7 +18,7 @@ export const TELEGRAPH_MIN = 0.6;
 /** Advance a boss's move state. Returns true while the boss should not chase (rooted). */
 export function updateBossMove(em, e, d, dx, dy, dt) {
   const g = em.game,
-    p = g.player,
+    p = em.cur || g.player,
     spec = MOVES[e.type];
   if (!spec) return false;
   if (e.moveCool === undefined) e.moveCool = 2.5;
@@ -84,7 +84,7 @@ function aim(e, m, p, dx, dy, d) {
   }
 }
 function hurt(g, e, base) {
-  g.player.hurt(base * (e.phase2 ? 1.25 : 1), g);
+  (g.enemies?.cur || g.player).hurt(base * (e.phase2 ? 1.25 : 1), g);
 }
 function begin(em, e, m, p) {
   const g = em.game;

@@ -1,6 +1,6 @@
-import { CIVILIAN_NAMES, pick } from "./story.js?v=3.1.0";
-import { rollTier, rollPotion } from "./data.js?v=3.1.0";
-import { drawBubble } from "./BotManager.js?v=3.1.0";
+import { CIVILIAN_NAMES, pick } from "./story.js?v=3.2.0";
+import { rollTier, rollPotion } from "./data.js?v=3.2.0";
+import { drawBubble } from "./BotManager.js?v=3.2.0";
 // v3.1 dynamic rescue missions. A stranded survivor calls for help while surrounded; clear the
 // threat, press [E] to rescue, escort them (they follow the squad) into the green evac beacon to
 // deliver them to the Evacuation Center for immediate rewards and permanent progress.
@@ -65,14 +65,14 @@ export class RescueManager {
     });
     return n;
   }
-  canRescue(c) {
-    const p = this.game.player;
+  canRescue(c, who = null) {
+    const p = who || this.game.player;
     return c && c.state === "trapped" && this.threats(c) <= 1 && Math.hypot(p.x - c.x, p.y - c.y) < 36;
   }
   /** [E] near a cleared civilian. Returns true if it consumed the press. */
-  interact() {
+  interact(who = null) {
     const c = this.trapped;
-    if (!this.canRescue(c)) return false;
+    if (!this.canRescue(c, who)) return false;
     c.state = "following";
     const g = this.game,
       p = g.player,

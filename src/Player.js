@@ -1,4 +1,4 @@
-import { GEAR, POTIONS } from "./data.js?v=3.1.0";
+import { GEAR, POTIONS } from "./data.js?v=3.2.0";
 export class Player {
   constructor(hero, meta) {
     this.hero = hero;
@@ -170,7 +170,7 @@ export class Player {
       return;
     }
     // v3.0 Aegis Shield: a stored charge absorbs the hit outright.
-    if (game.weapons?.absorbHit?.()) {
+    if ((this.member?.weapons || game.weapons)?.absorbHit?.()) {
       this.invulnerable = 0.35;
       return;
     }
@@ -191,7 +191,7 @@ export class Player {
     game.audio.effect("hurt");
     if (this.hp <= 0) {
       // v3.1: with a squad bot still standing you go down instead of dying, and can be revived.
-      if (game.bots?.canRevivePlayer?.() && !this.downed) {
+      if ((game.canRevive ? game.canRevive(this) : game.bots?.canRevivePlayer?.()) && !this.downed) {
         this.downed = true;
         this.downTime = 25;
         this.revive = 0;

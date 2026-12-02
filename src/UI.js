@@ -18,11 +18,11 @@ import {
   WEAPON_FAMILY,
   FACILITIES,
   facilityCost,
-} from "./data.js?v=3.1.0";
-import { BACKSTORIES } from "./story.js?v=3.1.0";
-import { voxelFrame, drawVoxel } from "./VoxelModels.js?v=3.1.0";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.1.0";
-import { drawHero, drawEnemySprite } from "./Sprites.js?v=3.1.0";
+} from "./data.js?v=3.2.0";
+import { BACKSTORIES } from "./story.js?v=3.2.0";
+import { voxelFrame, drawVoxel } from "./VoxelModels.js?v=3.2.0";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.2.0";
+import { drawHero, drawEnemySprite } from "./Sprites.js?v=3.2.0";
 export const clock = (t) =>
   `${Math.floor(Math.max(0, t) / 60)
     .toString()

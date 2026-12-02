@@ -1,5 +1,5 @@
-import { segmentRect } from "./Combat.js?v=3.1.0";
-import { baked, drawBakedFrame } from "./FXManager.js?v=3.1.0";
+import { segmentRect } from "./Combat.js?v=3.2.0";
+import { baked, drawBakedFrame } from "./FXManager.js?v=3.2.0";
 // Deterministic per-cell noise for stage layout (same city every run, no Math.random in build()).
 const hash2 = (x, y) => Math.abs(Math.sin(x * 127.1 + y * 311.7) * 43758.5453) % 1;
 export const CITY_ROADS = [1088, 1568, 2048, 2528, 3008];
@@ -413,8 +413,8 @@ export class World {
       )
     );
   }
-  interact(g) {
-    const p = g.player,
+  interact(g, who = null) {
+    const p = who || g.player,
       o = this.obstacles.find(
         (o) =>
           o.active &&
@@ -502,7 +502,8 @@ export class World {
       g.enemies.hash.query(x, y, 120, (e) => {
         if (Math.hypot(e.x - x, e.y - y) < 92 + e.radius) g.enemies.hit(e, 150);
       });
-      if (Math.hypot(g.player.x - x, g.player.y - y) < 92) g.player.hurt(24, g);
+      for (const pl of g.members ? g.members.map((m) => m.player) : [g.player])
+        if (Math.hypot(pl.x - x, pl.y - y) < 92) pl.hurt(24, g);
       for (let n of this.obstacles)
         if (
           n.active &&
@@ -520,17 +521,22 @@ export class World {
     }
   }
   update(dt, g) {
-    if (g.player.keys > 0) this.spawnPortalNear(g.player, g);
-    if (g.input.interact) {
-      this.interact(g);
-      g.input.interact = false;
+    // v3.2: every squad member can carry keys and stabilise a portal with F.
+    for (const m of g.members || [{ player: g.player, input: g.input }]) {
+      if (m.player.keys > 0) this.spawnPortalNear(m.player, g);
+      if (m.input?.interact) {
+        this.interact(g, m.player);
+        m.input.interact = false;
+      }
+      if (g.world !== this) return;
     }
     this.updatePortals(dt, g);
     if (g.world !== this) return;
     this.hazardClock -= dt;
     if (this.hazardClock <= 0) {
       this.hazardClock = 0.5;
-      if (this.inLava(g.player.x, g.player.y)) g.player.hurt(14, g);
+      for (const pl of g.members ? g.members.map((m) => m.player) : [g.player])
+        if (!pl.dead && this.inLava(pl.x, pl.y)) pl.hurt(14, g);
       for (let e of g.enemies.pool)
         if (e.active && this.inLava(e.x, e.y)) g.enemies.hit(e, 18);
     }

@@ -1,6 +1,6 @@
-import { voxelFrame, drawVoxel, mountPoint } from "./VoxelModels.js?v=3.1.0";
-import { drawMounts } from "./WeaponVisuals.js?v=3.1.0";
-import { PETS, STANCES, WEAPON_FAMILY, HEROES } from "./data.js?v=3.1.0";
+import { voxelFrame, drawVoxel, mountPoint } from "./VoxelModels.js?v=3.2.0";
+import { drawMounts } from "./WeaponVisuals.js?v=3.2.0";
+import { PETS, STANCES, WEAPON_FAMILY, HEROES } from "./data.js?v=3.2.0";
 // v3.0 combat pets (bought in the Kennel) and the squad registry. Every weapon instance carries
 // `w.mount` = the id of the companion that wields it; WeaponSystem fires from that companion.
 const SLOTS = [
@@ -10,11 +10,34 @@ const SLOTS = [
 ];
 
 export class PetManager {
-  constructor(game, loadout = null) {
+  // v3.2 online co-op: each system serves one squad member (falls back to the single local player).
+  get player() {
+    return this.member?.player || this.game.player;
+  }
+  get W() {
+    return this.member?.weapons || this.game.weapons;
+  }
+  get P() {
+    return this.member?.pets || this.game.pets;
+  }
+  get Rb() {
+    return this.member?.robots || this.game.robots;
+  }
+  get S() {
+    return this.member?.skills || this.game.skills;
+  }
+  get In() {
+    return this.member?.input || this.game.input;
+  }
+  get stanceName() {
+    return this.member?.stance || this.game.stance;
+  }
+  constructor(game, loadout = null, member = null) {
     this.game = game;
+    this.member = member;
     this.fires = Array.from({ length: 24 }, () => ({ life: 0 }));
     const save = game.save?.data?.pets,
-      hero = game.player.hero,
+      hero = this.player.hero,
       ids = [...(loadout || save?.loadout || ["hound"])];
     // A class companion (e.g. the Warrior's Iron Tortoise) always deploys, on loan if not owned.
     if (hero.companion && !ids.includes(hero.companion)) ids.unshift(hero.companion);
@@ -22,7 +45,7 @@ export class PetManager {
   }
   make(petId, level, i) {
     const def = PETS[petId] || PETS.hound,
-      p = this.game.player;
+      p = this.player;
     return {
       id: "pet:" + petId,
       kind: "pet",
@@ -52,7 +75,7 @@ export class PetManager {
   }
   /** Robots + pets, in mount-priority order. */
   all() {
-    return [...(this.game.robots?.list || []), ...this.list];
+    return [...(this.Rb?.list || []), ...this.list];
   }
   byId(id) {
     return this.all().find((c) => c.id === id) || null;
@@ -60,7 +83,7 @@ export class PetManager {
   /** Best companion for a weapon: matching affinity first, then the least-loaded companion. */
   bestFor(weaponId, exclude = null) {
     const fam = WEAPON_FAMILY[weaponId] || "gun",
-      load = (c) => (this.game.weapons?.weapons || []).filter((w) => w !== exclude && w.mount === c.id).length;
+      load = (c) => (this.W?.weapons || []).filter((w) => w !== exclude && w.mount === c.id).length;
     const ranked = this.all()
       .map((c) => ({ c, score: (c.affinity?.includes(fam) ? 10 - c.affinity.indexOf(fam) * 2 : 0) - load(c) * 3 }))
       .sort((a, b) => b.score - a.score);
@@ -69,7 +92,7 @@ export class PetManager {
   autoAssign(w) {
     if (!w || w.mount) return w?.mount;
     // The class's signature starter stays in the survivor's own hands.
-    if (w.id === this.game.player.hero.weapon && !this.game.weapons?.weapons?.some((x) => x !== w && x.mount === "player"))
+    if (w.id === this.player.hero.weapon && !this.W?.weapons?.some((x) => x !== w && x.mount === "player"))
       return (w.mount = "player");
     if (w.id === "robotSword" || w.id === "robotGun") return (w.mount = "self");
     const c = this.bestFor(w.id, w);
@@ -80,7 +103,7 @@ export class PetManager {
     if (w && (id === "player" || this.byId(id))) w.mount = id;
   }
   ownerOf(w) {
-    if (w?.mount === "player") return this.game.player;
+    if (w?.mount === "player") return this.player;
     return w?.mount && w.mount !== "self" ? this.byId(w.mount) : null;
   }
   /** Trait strength scales with kennel level (1–5). */
@@ -107,9 +130,9 @@ export class PetManager {
   }
   update(dt) {
     const g = this.game,
-      p = g.player,
-      stance = STANCES[g.stance] || STANCES.guard,
-      weapons = g.weapons?.weapons || [];
+      p = this.player,
+      stance = STANCES[this.stanceName] || STANCES.guard,
+      weapons = this.W?.weapons || [];
     p.petMagnet = this.list.reduce((n, c) => n + (this.traitOf(c)?.magnet || 0), 0);
     this.updateFires(dt);
     for (const c of this.list) {
@@ -158,7 +181,7 @@ export class PetManager {
   /** v3.1 signature behaviours for the utility pets. */
   ability(c, dt) {
     const g = this.game,
-      p = g.player,
+      p = this.player,
       lv = c.level;
     c.ability -= dt;
     c.alertCool -= dt;
@@ -213,7 +236,7 @@ export class PetManager {
         }
         if (far) {
           far.magnetized = true;
-          g.weapons?.laser?.(c.x, c.y - 12, far.x, far.y, "#ffe08a");
+          this.W?.laser?.(c.x, c.y - 12, far.x, far.y, "#ffe08a");
         }
       }
       if (c.alertCool <= 0) {
@@ -327,7 +350,7 @@ export class PetManager {
       ctx.fill();
       drawVoxel(ctx, fr, x, y + (c.flying ? -4 + Math.sin(time * 4 + c.anim) * 2 : 0), c.facing < 0, c.blink > 0 ? 0.5 : 1);
       const m = mountPoint(fr, x, y + (c.flying ? -4 : 0), c.facing < 0);
-      drawMounts(ctx, g.weapons?.mountsOf?.(c) || [], m.x, m.y, c.aim, time, c.fired > 0);
+      drawMounts(ctx, this.W?.mountsOf?.(c) || [], m.x, m.y, c.aim, time, c.fired > 0);
     }
   }
 }

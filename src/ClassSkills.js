@@ -1,17 +1,40 @@
-import { CLASS_SKILLS } from "./data.js?v=3.1.0";
-import { inThrust } from "./Combat.js?v=3.1.0";
-import { drawHero } from "./Sprites.js?v=3.1.0";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.1.0";
+import { CLASS_SKILLS } from "./data.js?v=3.2.0";
+import { inThrust } from "./Combat.js?v=3.2.0";
+import { drawHero } from "./Sprites.js?v=3.2.0";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.2.0";
 export class ClassSkills {
-  constructor(game) {
+  // v3.2 online co-op: each system serves one squad member (falls back to the single local player).
+  get player() {
+    return this.member?.player || this.game.player;
+  }
+  get W() {
+    return this.member?.weapons || this.game.weapons;
+  }
+  get P() {
+    return this.member?.pets || this.game.pets;
+  }
+  get Rb() {
+    return this.member?.robots || this.game.robots;
+  }
+  get S() {
+    return this.member?.skills || this.game.skills;
+  }
+  get In() {
+    return this.member?.input || this.game.input;
+  }
+  get stanceName() {
+    return this.member?.stance || this.game.stance;
+  }
+  constructor(game, member = null) {
     this.game = game;
-    this.definition = CLASS_SKILLS[game.player.hero.id];
+    this.member = member;
+    this.definition = CLASS_SKILLS[this.player.hero.id];
     this.level = 1;
     this.cooldown = 0;
     this.cloneTime = 0;
     this.clones = [
-      { x: 0, y: 0, hero: game.player.hero, aimAngle: 0 },
-      { x: 0, y: 0, hero: game.player.hero, aimAngle: 0 },
+      { x: 0, y: 0, hero: this.player.hero, aimAngle: 0 },
+      { x: 0, y: 0, hero: this.player.hero, aimAngle: 0 },
     ];
     this.events = Array.from({ length: 24 }, () => ({
       active: false,
@@ -38,13 +61,13 @@ export class ClassSkills {
   }
   activate() {
     const g = this.game,
-      p = g.player;
+      p = this.player;
     if (this.cooldown > 0) return false;
     this.cooldown =
       this.definition.cool *
       Math.max(0.35, 1 - (p.passives.cooldown || 0) * 0.08) *
       0.9 ** (this.level - 1);
-    const damage = (1 + (this.level - 1) * 0.15) * g.weapons.damageValue(1),
+    const damage = (1 + (this.level - 1) * 0.15) * this.W.damageValue(1),
       near = g.enemies.hash.nearest(p.x, p.y, 500),
       angle = near ? Math.atan2(near.y - p.y, near.x - p.x) : p.aimAngle || 0,
       tx = near?.x ?? p.x + Math.cos(angle) * 90,
@@ -57,7 +80,7 @@ export class ClassSkills {
         g.fx.ring(tx, ty, 65, "#e7c478", 1.2);
         break;
       case "warrior":
-        g.weapons.area(p.x, p.y, 110, 145 * damage, { knock: 280 });
+        this.W.area(p.x, p.y, 110, 145 * damage, { knock: 280 });
         p.spinTime = 0.7;
         p.weaponAnimation = { id: "slash", angle, age: 0, duration: 0.7, kind: "greatsword" };
         this.event("whirlwind", p.x, p.y, 0.7, { radius: 110 });
@@ -108,7 +131,7 @@ export class ClassSkills {
         });
         break;
       case "arbalist":
-        g.weapons.shoot(
+        this.W.shoot(
           { id: "bolt", level: 5, evolved: true },
           p.x,
           p.y,
@@ -141,25 +164,25 @@ export class ClassSkills {
         kind: "ranged",
       };
       if (["slash", "sword", "daggers", "pitchfork", "chainsaw"].includes(w.id))
-        this.game.weapons.beginMelee(w, angle, damage * 0.5, radius, c);
+        this.W.beginMelee(w, angle, damage * 0.5, radius, c);
       else if (w.id === "robot")
-        this.game.weapons.area(c.x, c.y, 100, damage * 0.5);
+        this.W.area(c.x, c.y, 100, damage * 0.5);
       else if (
         w.id !== "holy" &&
         w.id !== "necro" &&
         w.id !== "thunder" &&
         w.id !== "wunder"
       )
-        this.game.weapons.shoot(w, c.x, c.y, angle, damage * 0.5, radius);
+        this.W.shoot(w, c.x, c.y, angle, damage * 0.5, radius);
     }
   }
   update(dt) {
     const g = this.game,
-      p = g.player;
+      p = this.player;
     this.cooldown = Math.max(0, this.cooldown - dt);
-    if (g.input.skill) {
+    if (this.In.skill) {
       this.activate();
-      g.input.skill = false;
+      this.In.skill = false;
     }
     this.cloneTime = Math.max(0, this.cloneTime - dt);
     for (let i = 0; i < 2; i++) {
@@ -178,7 +201,7 @@ export class ClassSkills {
       if (e.kind === "airdrop" || e.kind === "arrows") {
         if (e.age >= e.delay && !e.fired) {
           e.fired = true;
-          g.weapons.area(e.x, e.y, e.kind === "arrows" ? 100 : 65, e.damage, {
+          this.W.area(e.x, e.y, e.kind === "arrows" ? 100 : 65, e.damage, {
             knock: e.kind === "airdrop" ? 170 : 35,
           });
           g.fx.emit(e.kind === "airdrop" ? "explosion" : "impact", e.x, e.y);
@@ -206,7 +229,7 @@ export class ClassSkills {
         if (e.kind === "aegis") {
           e.x = p.x;
           e.y = p.y;
-          g.weapons.area(e.x, e.y, 45 + e.age * 23, e.damage, { knock: 25 });
+          this.W.area(e.x, e.y, 45 + e.age * 23, e.damage, { knock: 25 });
         }
         if (e.kind === "shadow")
           g.enemies.hash.query(
@@ -227,7 +250,7 @@ export class ClassSkills {
     }
   }
   draw(ctx, cx, cy, time) {
-    const p = this.game.player;
+    const p = this.player;
     if (this.cloneTime > 0)
       for (let c of this.clones) {
         ctx.save();

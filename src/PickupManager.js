@@ -1,5 +1,5 @@
-import { GEAR, POTIONS, TIER_COLORS } from "./data.js?v=3.1.0";
-import { baked, drawBakedFrame } from "./FXManager.js?v=3.1.0";
+import { GEAR, POTIONS, TIER_COLORS } from "./data.js?v=3.2.0";
+import { baked, drawBakedFrame } from "./FXManager.js?v=3.2.0";
 // Valuable drops are never evicted when the pool is saturated; XP and gold are recycled instead.
 export const VALUABLE = new Set(["chest", "rewardChest", "gear", "potion", "key"]);
 export class PickupManager {
@@ -76,14 +76,15 @@ export class PickupManager {
     if (b.gold) this.spill(q.x, q.y, "gold", b.gold, null, step());
     g.toast(`REWARD CHEST · ${b.tier ? "TIER " + b.tier + " GEAR" : "SUPPLIES"} + RARE POTION`, 3);
   }
-  collect(q) {
+  collect(q, who = null) {
     const g = this.game,
-      p = g.player,
+      p = who || g.player,
       gain = g.mode.mult * (p.hero.gain || 1);
     if (q.type === "potion") {
       const def = POTIONS[q.item] || POTIONS.heal,
         healed = p.drink(q.item);
-      if (q.item === "recharge" && g.weapons?.shield) g.weapons.shield.charges = g.weapons.shield.max;
+      const PW = p.member?.weapons || g.weapons;
+      if (q.item === "recharge" && PW?.shield) PW.shield.charges = PW.shield.max;
       p.lastLoot = def.name;
       g.fx.play?.("collect", p.x, p.y, { scale: 0.7 });
       if (healed) g.fx.text(p.x, p.y, `+${Math.round(healed)} HP`, "#a6db97");
@@ -114,10 +115,25 @@ export class PickupManager {
   }
   update(dt) {
     let g = this.game,
-      p = g.player;
+      team = g.player,
+      collectors = g.members ? g.members.map((m) => m.player).filter((x) => !x.dead && !x.downed) : [g.player];
+    if (!collectors.length) collectors = [g.player];
     for (let q of this.pool) {
       if (!q.active) continue;
       q.age += dt;
+      // v3.2: the nearest living squad member collects; XP always feeds the shared team level.
+      let p = collectors[0];
+      if (collectors.length > 1) {
+        let bd = Infinity;
+        for (const c of collectors) {
+          const cd = (c.x - q.x) ** 2 + (c.y - q.y) ** 2;
+          if (cd < bd) {
+            bd = cd;
+            p = c;
+          }
+        }
+      }
+      const W = p.member?.weapons || g.weapons;
       let dx = p.x - q.x,
         dy = p.y - q.y,
         d = Math.hypot(dx, dy);
@@ -143,7 +159,7 @@ export class PickupManager {
         q.active = false;
         let gain = g.mode.mult * (p.hero.gain || 1);
         if (q.type === "xp") {
-          p.addXP(q.value * gain);
+          team.addXP(q.value * gain);
           g.audio.effect("gem");
         } else if (q.type === "gold") {
           g.runGold += Math.round(q.value * gain);
@@ -156,7 +172,7 @@ export class PickupManager {
           g.toast("RAPID FIRE · 6 SECONDS");
           g.audio.effect("chest");
         } else if (q.type === "potion" || q.type === "gear" || q.type === "rewardChest") {
-          this.collect(q);
+          this.collect(q, p);
         } else if (q.type === "key") {
           p.keys++;
           g.world.spawnPortalNear(p, g);
@@ -166,10 +182,10 @@ export class PickupManager {
         } else {
           p.keys++;
           g.runGold += Math.round(q.value * gain);
-          const evo = g.weapons.evolve();
+          const evo = W.evolve();
           if (evo) g.toast(`EVOLUTION · ${evo}`, 4);
           else {
-            g.weapons.grantChest();
+            W.grantChest();
             g.toast("BOSS CACHE · GOLD + ARSENAL UPGRADE", 3);
           }
           g.audio.effect("chest");
@@ -178,7 +194,7 @@ export class PickupManager {
       }
       if (q.age > 180 && q.type === "xp" && !q.magnetized) {
         q.active = false;
-        p.addXP(q.value * 0.5 * gainFor(g, p));
+        team.addXP(q.value * 0.5 * gainFor(g, team));
       }
     }
   }

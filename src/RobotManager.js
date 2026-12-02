@@ -1,12 +1,35 @@
-import { voxelFrame, drawVoxel, mountPoint } from "./VoxelModels.js?v=3.1.0";
-import { drawMounts } from "./WeaponVisuals.js?v=3.1.0";
-import { STANCES } from "./data.js?v=3.1.0";
+import { voxelFrame, drawVoxel, mountPoint } from "./VoxelModels.js?v=3.2.0";
+import { drawMounts } from "./WeaponVisuals.js?v=3.2.0";
+import { STANCES } from "./data.js?v=3.2.0";
 // v3.0 Assistant Robot "Unit-7": always deployed, hovers over your shoulder and carries weapon mounts.
 // (The Robot Sword / Robot Gun level-up skills still add their own self-armed bots in WeaponSystem.)
 export class RobotManager {
-  constructor(game) {
+  // v3.2 online co-op: each system serves one squad member (falls back to the single local player).
+  get player() {
+    return this.member?.player || this.game.player;
+  }
+  get W() {
+    return this.member?.weapons || this.game.weapons;
+  }
+  get P() {
+    return this.member?.pets || this.game.pets;
+  }
+  get Rb() {
+    return this.member?.robots || this.game.robots;
+  }
+  get S() {
+    return this.member?.skills || this.game.skills;
+  }
+  get In() {
+    return this.member?.input || this.game.input;
+  }
+  get stanceName() {
+    return this.member?.stance || this.game.stance;
+  }
+  constructor(game, member = null) {
     this.game = game;
-    const p = game.player;
+    this.member = member;
+    const p = this.player;
     this.unit = {
       id: "unit",
       kind: "robot",
@@ -30,8 +53,8 @@ export class RobotManager {
   }
   update(dt) {
     const g = this.game,
-      p = g.player,
-      stance = STANCES[g.stance] || STANCES.guard;
+      p = this.player,
+      stance = STANCES[this.stanceName] || STANCES.guard;
     for (const r of this.list) {
       r.fired = Math.max(0, r.fired - dt);
       r.anim += dt;
@@ -63,7 +86,7 @@ export class RobotManager {
       ctx.fill();
       drawVoxel(ctx, fr, x, y, r.facing < 0);
       const m = mountPoint(fr, x, y, r.facing < 0);
-      drawMounts(ctx, g.weapons?.mountsOf?.(r) || [], m.x, m.y, r.aim, time, r.fired > 0);
+      drawMounts(ctx, this.W?.mountsOf?.(r) || [], m.x, m.y, r.aim, time, r.fired > 0);
     }
   }
 }

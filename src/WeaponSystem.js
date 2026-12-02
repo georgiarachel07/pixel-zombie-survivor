@@ -1,13 +1,36 @@
-import { WEAPONS, PASSIVES, WEAPON_FAMILY } from "./data.js?v=3.1.0";
-import { inArc, inThrust } from "./Combat.js?v=3.1.0";
-import { drawHeldWeapon, drawRobot, drawChainsaw, drawBuckler } from "./WeaponVisuals.js?v=3.1.0";
-import { SLASH_FACING } from "./FXManager.js?v=3.1.0";
+import { WEAPONS, PASSIVES, WEAPON_FAMILY } from "./data.js?v=3.2.0";
+import { inArc, inThrust } from "./Combat.js?v=3.2.0";
+import { drawHeldWeapon, drawRobot, drawChainsaw, drawBuckler } from "./WeaponVisuals.js?v=3.2.0";
+import { SLASH_FACING } from "./FXManager.js?v=3.2.0";
 const d_shield = (w) => w.id === "shield";
 export class WeaponSystem {
-  constructor(game) {
+  // v3.2 online co-op: each system serves one squad member (falls back to the single local player).
+  get player() {
+    return this.member?.player || this.game.player;
+  }
+  get W() {
+    return this.member?.weapons || this.game.weapons;
+  }
+  get P() {
+    return this.member?.pets || this.game.pets;
+  }
+  get Rb() {
+    return this.member?.robots || this.game.robots;
+  }
+  get S() {
+    return this.member?.skills || this.game.skills;
+  }
+  get In() {
+    return this.member?.input || this.game.input;
+  }
+  get stanceName() {
+    return this.member?.stance || this.game.stance;
+  }
+  constructor(game, member = null) {
     this.game = game;
+    this.member = member;
     this.weapons = [];
-    this.passives = game.player.passives;
+    this.passives = this.player.passives;
     this.projectiles = Array.from({ length: 500 }, () => ({
       active: false,
       hitIds: new Int32Array(1800),
@@ -23,7 +46,7 @@ export class WeaponSystem {
     this.robots = {};
     // v3.0 Aegis Shield state (charges absorb hits; plates orbit the survivor and block projectiles).
     this.shield = { charges: 0, max: 0, recharge: 0, flash: 0, plates: 0, radius: 0 };
-    this.add(game.player.hero.weapon);
+    this.add(this.player.hero.weapon);
   }
   add(id) {
     let existing = this.weapons.find((w) => w.id === id);
@@ -35,13 +58,13 @@ export class WeaponSystem {
     if (this.weapons.length < 6) {
       const w = { id, level: 1, cool: 0, evolved: false, disabled: false, mount: null };
       this.weapons.push(w);
-      this.game.pets?.autoAssign(w);
+      this.P?.autoAssign(w);
       return w;
     }
   }
   /** The companion that wields a weapon (falls back to the survivor only when no squad exists, e.g. tests). */
   ownerOf(w) {
-    return this.game.pets?.ownerOf(w) || this.game.player;
+    return this.P?.ownerOf(w) || this.player;
   }
   mountsOf(c) {
     return this.weapons.filter((w) => w.mount === c.id && !w.disabled);
@@ -82,9 +105,9 @@ export class WeaponSystem {
     let w = this.weapons.find((w) => w.level < 5);
     if (w) w.level++;
     else
-      this.game.player.hp = Math.min(
-        this.game.player.maxHp,
-        this.game.player.hp + 40,
+      this.player.hp = Math.min(
+        this.player.maxHp,
+        this.player.hp + 40,
       );
   }
   choices() {
@@ -110,13 +133,13 @@ export class WeaponSystem {
           desc: PASSIVES[id].desc,
           level: (this.passives[id] || 0) + 1,
         });
-    if (this.game.skills && this.game.skills.level < 5)
+    if (this.S && this.S.level < 5)
       options.push({
         type: "class",
         id: "class",
-        name: this.game.skills.definition.name,
+        name: this.S.definition.name,
         desc: "Class skill deals 15% more damage and recharges 10% faster.",
-        level: this.game.skills.level + 1,
+        level: this.S.level + 1,
       });
     for (let i = options.length - 1; i > 0; i--) {
       let j = (Math.random() * (i + 1)) | 0;
@@ -143,35 +166,35 @@ export class WeaponSystem {
   }
   choose(c) {
     if (c.type === "class") {
-      this.game.skills.level++;
+      this.S.level++;
       return;
     }
     if (c.type === "weapon") this.add(c.id);
     else if (c.type === "passive")
       this.passives[c.id] = (this.passives[c.id] || 0) + 1;
     else if (c.type === "heal")
-      this.game.player.hp = Math.min(
-        this.game.player.maxHp,
-        this.game.player.hp + 45,
+      this.player.hp = Math.min(
+        this.player.maxHp,
+        this.player.hp + 45,
       );
     else this.game.runGold += 25;
   }
 
   damageValue(base, level = 1, evolved = false, owner = null) {
-    const p = this.game.player,
-      trait = owner ? this.game.pets?.traitOf(owner) : null;
+    const p = this.player,
+      trait = owner ? this.P?.traitOf(owner) : null;
     let d = base * (1 + (level - 1) * 0.3) * (evolved ? 2.4 : 1) * p.damage;
     if (Math.random() < p.critChance + (trait?.crit || 0)) d *= p.critMultiplier;
     return d;
   }
   onKill() {
-    let p = this.game.player;
+    let p = this.player;
     if (Math.random() < (p.passives.lifesteal || 0) * 0.08)
       p.hp = Math.min(p.maxHp, p.hp + 1);
   }
   target(highHP = false, from = null) {
     const g = this.game,
-      p = from || g.player;
+      p = from || this.player;
     if (!highHP) return g.enemies.hash.nearest(p.x, p.y, 600);
     const candidates = [];
     for (let e of g.enemies.pool) {
@@ -202,7 +225,7 @@ export class WeaponSystem {
     let l = this.lasers.find((l) => l.life <= 0);
     if (l) Object.assign(l, { x, y, tx, ty, color, life: 0.13 });
   }
-  beginMelee(w, angle, damage, reach, owner = this.game.player) {
+  beginMelee(w, angle, damage, reach, owner = this.player) {
     let a = this.melee.find((a) => !a.active);
     if (!a) return;
     let d = WEAPONS[w.id];
@@ -218,13 +241,13 @@ export class WeaponSystem {
       reach,
       width: Math.min(Math.PI, (d.width || 0.65) * (1 + (w.level - 1) * 0.04) * (w.evolved ? 1.15 : 1)),
       damage,
-      bleed: (d.bleed || 0) + (this.game.pets?.traitOf(owner)?.burn || 0),
-      knock: (d.knock || 70) * (this.game.pets?.traitOf(owner)?.knock || 1),
+      bleed: (d.bleed || 0) + (this.P?.traitOf(owner)?.burn || 0),
+      knock: (d.knock || 70) * (this.P?.traitOf(owner)?.knock || 1),
       color: d.color,
       hitCount: 0,
       id: w.id,
     });
-    if ((owner === this.game.player && w === this.primary) || owner.isBot)
+    if ((owner === this.player && w === this.primary) || owner.isBot)
       owner.weaponAnimation = {
         id: w.id,
         angle,
@@ -274,7 +297,7 @@ export class WeaponSystem {
   }
   update(dt) {
     const g = this.game,
-      p = g.player;
+      p = this.player;
     this.orbHeal = Math.max(0, this.orbHeal - dt);
     if (p.weaponAnimation) p.weaponAnimation.age += dt;
     let near = this.target();
@@ -387,7 +410,7 @@ export class WeaponSystem {
   }
   /** Lazily created companion body; persists while the run lasts. */
   robot(kind) {
-    const p = this.game.player;
+    const p = this.player;
     return (this.robots[kind] ??= {
       kind,
       x: p.x - 20,
@@ -405,7 +428,7 @@ export class WeaponSystem {
   }
   updateRobots(dt) {
     const g = this.game,
-      p = g.player;
+      p = this.player;
     for (const kind of ["sword", "gun"]) {
       const w = this.weapons.find((x) => WEAPONS[x.id]?.companion === kind && !x.disabled);
       if (!w) continue;
@@ -551,10 +574,10 @@ export class WeaponSystem {
    */
   fire(w, owner = null, opts = {}) {
     const g = this.game,
-      p = g.player;
+      p = this.player;
     // Fires from the weapon's wielder: the survivor, a companion, or a squad bot.
     const o = owner || this.ownerOf(w),
-      trait = o === p ? null : g.pets?.traitOf(o),
+      trait = o === p ? null : this.P?.traitOf(o),
       fam = WEAPON_FAMILY[w.id];
     if (o === p && p.downed) return false;
     const d = WEAPONS[w.id],
@@ -582,7 +605,7 @@ export class WeaponSystem {
       angle = target
         ? Math.atan2(target.y - o.y, target.x - o.x)
         : p.aimAngle;
-    if (w === this.primary) g.skills?.mirrorAttack(w, angle, damage, radius);
+    if (w === this.primary) this.S?.mirrorAttack(w, angle, damage, radius);
     if (d.melee) {
       this.beginMelee(w, angle, damage, radius, o);
       if (w.id === "slash") g.fx.play?.("sword-slash:steel", o.x, o.y - 6, { follow: o, dy: -6, angle: angle - SLASH_FACING, scale: (radius / 60) * (w.evolved ? 1.2 : 1) });
@@ -649,7 +672,7 @@ export class WeaponSystem {
       S.max = S.charges = S.plates = 0;
       return;
     }
-    const trait = g.pets?.traitOf(this.ownerOf(w));
+    const trait = this.P?.traitOf(this.ownerOf(w));
     S.level = w.level;
     S.evolved = w.evolved;
     S.max = 1 + Math.floor(w.level / 2) + (w.evolved ? 2 : 0) + (trait?.charges || 0);
@@ -658,17 +681,17 @@ export class WeaponSystem {
     S.reflect = w.level >= 3 || w.evolved ? this.damageValue(WEAPONS.shield.damage, w.level, w.evolved) : 0;
     const rate = (WEAPONS.shield.cool * Math.max(0.35, 1 - (this.passives.cooldown || 0) * 0.08)) / (1 + (w.level - 1) * 0.12);
     if (S.charges < S.max) {
-      S.recharge += dt * (g.player.buff?.("recharge") ? 3 : 1);
+      S.recharge += dt * (this.player.buff?.("recharge") ? 3 : 1);
       if (S.recharge >= rate) {
         S.recharge = 0;
         S.charges++;
-        g.fx.ring?.(g.player.x, g.player.y, S.radius, "#8de6ff", 0.4);
+        g.fx.ring?.(this.player.x, this.player.y, S.radius, "#8de6ff", 0.4);
       }
     } else S.recharge = 0;
     if (S.charges > S.max) S.charges = S.max;
   }
   plateAt(i, time) {
-    const p = this.game.player,
+    const p = this.player,
       S = this.shield,
       a = time * 2.4 + (i * Math.PI * 2) / Math.max(1, S.plates);
     return { x: p.x + Math.cos(a) * S.radius, y: p.y + Math.sin(a) * S.radius * 0.7 - 6, a };
@@ -699,7 +722,7 @@ export class WeaponSystem {
   absorbHit() {
     const S = this.shield,
       g = this.game,
-      p = g.player;
+      p = this.player;
     if (S.charges < 1) return false;
     S.charges--;
     S.flash = 0.25;
@@ -711,7 +734,7 @@ export class WeaponSystem {
   }
   drawShield(ctx, cx, cy, time) {
     const S = this.shield,
-      p = this.game.player;
+      p = this.player;
     if (!S.plates) return;
     if (S.charges >= S.max && S.max > 0) {
       const b = this.game.fx?.domeFrame?.();
@@ -729,7 +752,7 @@ export class WeaponSystem {
     let b = this.projectiles.find((b) => !b.active);
     if (!b) return;
     let d = WEAPONS[w.id],
-      speed = options.speed || d.speed * (this.game.player.hero.shotSpeed || 1);
+      speed = options.speed || d.speed * (this.player.hero.shotSpeed || 1);
     Object.assign(b, {
       active: true,
       id: w.id,
@@ -763,7 +786,7 @@ export class WeaponSystem {
         this.game.world.damageObject?.(o, b.damage, this.game);
   }
   draw(ctx, cx, cy, time) {
-    const p = this.game.player;
+    const p = this.player;
     for (let a of this.melee) {
       if (!a.active) continue;
       ctx.save();
@@ -903,7 +926,7 @@ export class WeaponSystem {
     }
     this.drawShield(ctx, cx, cy, time);
     // v3.0: the survivor holds no weapon; only a solo harness without a squad (tests/tools) shows one.
-    if (!this.game.pets || this.primary?.mount === "player")
+    if (!this.P || this.primary?.mount === "player")
       drawHeldWeapon(ctx, p, p.x - cx, p.y - cy, time, this.primary?.disabled);
   }
 }
