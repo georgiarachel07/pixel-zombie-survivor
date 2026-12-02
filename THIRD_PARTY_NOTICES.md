@@ -1,6 +1,6 @@
 # Third-party notices
 
-PixelFX source is from https://github.com/patch-gg/pixelfx (version 0.3.1 package metadata, retrieved November 10, 2026). Only the core and required effect/dependency modules are included. Their copyright, MIT license and notices are preserved at `vendor/pixelfx/LICENSE` and `vendor/pixelfx/NOTICE.md` and within source headers.
+PixelFX source is from https://github.com/patch-gg/pixelfx (version 0.3.1 package metadata, retrieved November 10, 2026). Only the core and required effect/dependency modules are included. Version 2.3.0 added effect modules from the upstream repository at commit 5294518 (retrieved December 2, 2026): critters (bat, bird, butterfly, flying-skull, eyeball), pickups (chest-open, loot-beam, potion, collect-burst), melee/sword-slash, projectiles/muzzle-smg, scifi/warp-in and warp-out, status/haste and rage, arcane/portal, and each category's `_lib.js`. The vendored core is byte-identical to that commit. Their copyright, MIT license and notices are preserved at `vendor/pixelfx/LICENSE` and `vendor/pixelfx/NOTICE.md` and within source headers.
 
 The PixelFX core and marked effects adapt open-source Sprite Fusion VFX, Copyright (c) 2026 Hugo Duprez, MIT License. The acting core acknowledges Hollow Crown, Copyright (c) 2026 rehan-remade, MIT License. No PixelFX gallery fonts are bundled.
 

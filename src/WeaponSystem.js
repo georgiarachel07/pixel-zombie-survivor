@@ -1,6 +1,7 @@
-import { WEAPONS, PASSIVES } from "./data.js?v=2.2.0";
-import { inArc, inThrust } from "./Combat.js?v=2.1.0";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=2.2.0";
+import { WEAPONS, PASSIVES } from "./data.js?v=2.3.0";
+import { inArc, inThrust } from "./Combat.js?v=2.3.0";
+import { drawHeldWeapon, drawRobot } from "./WeaponVisuals.js?v=2.3.0";
+import { SLASH_FACING } from "./FXManager.js?v=2.3.0";
 export class WeaponSystem {
   constructor(game) {
     this.game = game;
@@ -18,6 +19,7 @@ export class WeaponSystem {
     this.lasers = Array.from({ length: 32 }, () => ({ life: 0 }));
     this.orbHeal = 0;
     this.stolen = null;
+    this.robots = {};
     this.add(game.player.hero.weapon);
   }
   add(id) {
@@ -203,7 +205,7 @@ export class WeaponSystem {
       angle,
       age: 0,
       duration: d.duration || 0.3,
-      kind: d.melee,
+      kind: d.melee || (d.companion === "sword" ? "arc" : "thrust"),
       reach,
       width: d.width || 0.65,
       damage,
@@ -269,6 +271,7 @@ export class WeaponSystem {
     let near = this.target();
     if (near) p.aimAngle = Math.atan2(near.y - p.y, near.x - p.x);
     for (let l of this.lasers) l.life = Math.max(0, l.life - dt);
+    this.updateRobots(dt);
     for (let w of this.weapons) {
       if (w.disabled) continue;
       w.cool -= dt;
@@ -326,6 +329,10 @@ export class WeaponSystem {
           }
         }
         g.audio.effect("shot");
+      } else if (d.companion === "sword") {
+        this.robotSwing(w, damage, 46 * (1 + (w.level - 1) * 0.1) * (w.evolved ? 1.3 : 1));
+      } else if (d.companion === "gun") {
+        this.robotFire(w, damage);
       } else if (w.id === "necro") {
         /* Orbiting souls are resolved below at fixed contact intervals. */
       } else {
@@ -443,6 +450,135 @@ export class WeaponSystem {
         if (Math.random() < 0.03) g.fx.emit("impact", e.x, e.y);
       });
     }
+  }
+  /** Lazily created companion body; persists while the run lasts. */
+  robot(kind) {
+    const p = this.game.player;
+    return (this.robots[kind] ??= {
+      kind,
+      x: p.x - 20,
+      y: p.y - 10,
+      angle: 0,
+      swing: -1,
+      swingTime: 0.3,
+      recoil: 0,
+      dash: null,
+      combo: null,
+      burst: null,
+      level: 1,
+      evolved: false,
+    });
+  }
+  updateRobots(dt) {
+    const g = this.game,
+      p = g.player;
+    for (const kind of ["sword", "gun"]) {
+      const w = this.weapons.find((x) => WEAPONS[x.id]?.companion === kind && !x.disabled);
+      if (!w) continue;
+      const r = this.robot(kind);
+      r.level = w.level;
+      r.evolved = w.evolved;
+      r.recoil = Math.max(0, r.recoil - dt * 7);
+      if (r.swing >= 0) {
+        r.swing += dt / r.swingTime;
+        if (r.swing >= 1) r.swing = -1;
+      }
+      if (r.dash) {
+        const D = r.dash,
+          dx = D.tx - r.x,
+          dy = D.ty - r.y,
+          d = Math.hypot(dx, dy);
+        D.t += dt;
+        if (d > 10 && D.t < 0.35) {
+          const step = Math.min(d, 380 * dt);
+          r.x += (dx / d) * step;
+          r.y += (dy / d) * step;
+        } else {
+          const t = D.target?.active ? D.target : null,
+            angle = t ? Math.atan2(t.y - r.y, t.x - r.x) : D.angle;
+          this.robotStrike(r, D.w, angle, D.damage, D.reach);
+          if (D.w.evolved) r.combo = { at: 0.16, w: D.w, angle: angle + Math.PI * 0.15, damage: D.damage * 0.8, reach: D.reach };
+          r.dash = null;
+        }
+        continue;
+      }
+      if (r.combo && (r.combo.at -= dt) <= 0) {
+        const c = r.combo;
+        r.combo = null;
+        this.robotStrike(r, c.w, c.angle, c.damage, c.reach);
+      }
+      if (r.burst && (r.burst.gap -= dt) <= 0) {
+        const B = r.burst,
+          t = g.enemies.hash.nearest(r.x, r.y, 360),
+          angle = t ? Math.atan2(t.y - r.y, t.x - r.x) : B.angle,
+          tipX = r.x + Math.cos(angle) * 17,
+          tipY = r.y - 1 + Math.sin(angle) * 17;
+        r.angle = angle;
+        r.recoil = 1;
+        this.shoot(B.w, tipX, tipY, angle + (Math.random() - 0.5) * 0.08, B.damage);
+        g.fx.play?.("muzzle", tipX, tipY, { angle });
+        g.audio.effect("shot");
+        B.gap = 0.075;
+        if (--B.left <= 0) r.burst = null;
+      }
+      // Hover home: sword-bot flanks low behind, gun-bot floats over the opposite shoulder.
+      const hx = p.x - p.facing * (kind === "sword" ? 24 : 12),
+        hy = p.y + (kind === "sword" ? 4 : -22),
+        k = 1 - Math.exp(-7 * dt);
+      r.x += (hx - r.x) * k;
+      r.y += (hy - r.y) * k;
+      if (kind === "sword" && r.swing < 0) r.angle = p.aimAngle;
+    }
+  }
+  robotStrike(r, w, angle, damage, reach) {
+    const g = this.game;
+    r.angle = angle;
+    r.swing = 0;
+    r.swingTime = WEAPONS[w.id].duration || 0.3;
+    this.beginMelee(w, angle, damage, reach, r);
+    g.fx.play?.("sword-slash", r.x, r.y, {
+      follow: r,
+      angle: angle - SLASH_FACING,
+      scale: reach / 46,
+    });
+    g.audio.effect("slash");
+  }
+  robotSwing(w, damage, reach) {
+    const g = this.game,
+      r = this.robot("sword"),
+      t = g.enemies.hash.nearest(r.x, r.y, 260);
+    if (!t) {
+      w.cool = 0.2;
+      return;
+    }
+    const a = Math.atan2(t.y - r.y, t.x - r.x),
+      stand = Math.max(10, reach * 0.55);
+    r.dash = {
+      tx: t.x - Math.cos(a) * stand,
+      ty: t.y - Math.sin(a) * stand,
+      t: 0,
+      w,
+      damage,
+      reach,
+      target: t,
+      angle: a,
+    };
+  }
+  robotFire(w, damage) {
+    const g = this.game,
+      r = this.robot("gun"),
+      t = g.enemies.hash.nearest(r.x, r.y, 340);
+    if (!t) {
+      w.cool = 0.2;
+      return;
+    }
+    r.burst = {
+      w,
+      damage,
+      angle: Math.atan2(t.y - r.y, t.x - r.x),
+      left: 1 + Math.floor(w.level / 2) + (w.evolved ? 2 : 0),
+      gap: 0,
+    };
   }
   shoot(w, x, y, angle, damage, radius = 0, options = {}) {
     let b = this.projectiles.find((b) => !b.active);
@@ -594,6 +730,11 @@ export class WeaponSystem {
         ctx.fillStyle = "#e0d0ff";
         ctx.fillRect(x - 1, y - 2, 3, 3);
       }
+    }
+    for (const kind of ["sword", "gun"]) {
+      const r = this.robots[kind];
+      if (r && this.weapons.some((x) => WEAPONS[x.id]?.companion === kind && !x.disabled))
+        drawRobot(ctx, kind, r, r.x - cx, r.y - cy, time);
     }
     drawHeldWeapon(ctx, p, p.x - cx, p.y - cy, time, this.primary?.disabled);
   }

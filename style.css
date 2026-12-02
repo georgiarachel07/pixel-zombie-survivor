@@ -1005,3 +1005,161 @@ a {
     max-height: calc(100dvh - 170px);
   }
 }
+
+/* v2.3 · equipment, potion and loot slots under the HP bar */
+#gear-slots {
+  display: flex;
+  gap: 3px;
+  margin-top: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+#gear-slots .slot {
+  --tier: #4b5a4c;
+  position: relative;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  background: #0d1915e6;
+  border: 1px solid var(--tier);
+  font-size: 8px;
+  font-weight: 700;
+  color: var(--tier);
+  letter-spacing: 0;
+  line-height: 1;
+}
+#gear-slots .slot.empty {
+  color: #4b5a4c;
+  border-style: dashed;
+}
+#gear-slots .slot i {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  font-style: normal;
+  font-size: 6px;
+}
+#gear-slots .slot.potion {
+  border-radius: 50%;
+  background: conic-gradient(var(--tier) calc(var(--left) * 1turn), #0d1915e6 0);
+  color: #0d1915;
+}
+#gear-slots .slot.potion b {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #0d1915;
+  color: var(--tier);
+  font-size: 7px;
+}
+#gear-slots .loot {
+  font-size: 8px;
+  color: #c9c3a0;
+  padding-left: 3px;
+  white-space: nowrap;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 520px) {
+  #gear-slots .slot {
+    width: 17px;
+    height: 17px;
+    font-size: 7px;
+  }
+  #gear-slots .slot.potion b {
+    width: 12px;
+    height: 12px;
+    font-size: 6px;
+  }
+  #gear-slots .loot {
+    display: none;
+  }
+}
+
+/* v2.3 · co-op lobby */
+.lobby {
+  max-width: 760px;
+}
+.lobby-status {
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+  margin: 8px 0 10px;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+.lobby-status.hosting,
+.lobby-status.joined {
+  border-color: var(--mint);
+  color: var(--mint);
+}
+.lobby-status.error {
+  border-color: var(--red);
+  color: var(--red);
+}
+.lobby-status p {
+  margin: 4px 0 0;
+  letter-spacing: 0;
+  color: var(--text);
+}
+.lobby-status ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  color: var(--text);
+}
+.lobby-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 10px 0;
+}
+.lobby-card {
+  border: 1px solid var(--line);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+}
+.lobby-card p {
+  margin: 0;
+  color: var(--muted);
+}
+.lobby label,
+.lobby-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--muted);
+}
+.lobby input,
+.lobby textarea {
+  background: #0d1915;
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 11px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.lobby input#code {
+  text-transform: uppercase;
+  letter-spacing: 4px;
+}
+.lobby textarea {
+  font-family: monospace;
+  font-size: 9px;
+  resize: vertical;
+  word-break: break-all;
+}
+@media (max-width: 720px) {
+  .lobby-grid {
+    grid-template-columns: 1fr;
+  }
+}

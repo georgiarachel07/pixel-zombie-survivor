@@ -1,17 +1,20 @@
-import { Player } from "./Player.js?v=2.2.0";
-import { EnemyManager } from "./EnemyManager.js?v=2.2.0";
-import { WeaponSystem } from "./WeaponSystem.js?v=2.2.0";
-import { PickupManager } from "./PickupManager.js?v=2.2.0";
-import { FXManager } from "./FXManager.js?v=2.2.0";
-import { World } from "./World.js?v=2.2.0";
-import { Save } from "./Save.js?v=2.2.0";
-import { UI } from "./UI.js?v=2.2.0";
-import { AudioManager } from "./Audio.js?v=2.2.0";
-import { Input } from "./Input.js?v=2.2.0";
-import { ClassSkills } from "./ClassSkills.js?v=2.2.0";
-import { BossDirector } from "./BossDirector.js?v=2.2.0";
-import { drawHero, drawSprite } from "./Sprites.js?v=2.2.0";
-import { HEROES, MODES } from "./data.js?v=2.2.0";
+import { Player } from "./Player.js?v=2.3.0";
+import { EnemyManager } from "./EnemyManager.js?v=2.3.0";
+import { WeaponSystem } from "./WeaponSystem.js?v=2.3.0";
+import { PickupManager } from "./PickupManager.js?v=2.3.0";
+import { FXManager } from "./FXManager.js?v=2.3.0";
+import { World } from "./World.js?v=2.3.0";
+import { Save } from "./Save.js?v=2.3.0";
+import { UI } from "./UI.js?v=2.3.0";
+import { AudioManager } from "./Audio.js?v=2.3.0";
+import { Input } from "./Input.js?v=2.3.0";
+import { ClassSkills } from "./ClassSkills.js?v=2.3.0";
+import { BossDirector } from "./BossDirector.js?v=2.3.0";
+import { drawHero, drawSprite } from "./Sprites.js?v=2.3.0";
+import { HEROES, MODES, PORTAL_ROUTE } from "./data.js?v=2.3.0";
+import { AmbientManager } from "./AmbientManager.js?v=2.3.0";
+import { Multiplayer } from "./Multiplayer.js?v=2.3.0";
+import { prewarm, PREWARM_KEYS } from "./FXManager.js?v=2.3.0";
 
 export class Game {
   constructor() {
@@ -37,7 +40,19 @@ export class Game {
     this.ambientTime = 0;
     this.toastTime = 0;
     this.errors = [];
+    this.multiplayer = new Multiplayer(this);
     this.ui.menu();
+    // Bake PixelFX animations during idle time so the first potion/robot/portal never hitches.
+    prewarm(PREWARM_KEYS);
+    // Browsers require a gesture before audio; the menu theme starts on the first click or key press.
+    const wake = () => {
+      if (this.audio.music) this.audio.unlock().catch(() => {});
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("keydown", wake);
+    };
+    window.addEventListener("pointerdown", wake);
+    window.addEventListener("keydown", wake);
+    window.addEventListener("beforeunload", () => this.multiplayer.leave(true));
     this.resizeObserver = new ResizeObserver((entries) => {
       let { width, height } = entries[0].contentRect;
       let ratio = width / height;
@@ -67,7 +82,9 @@ export class Game {
     if (hero.id === "paladin") this.weapons.add("holy");
     this.skills = new ClassSkills(this);
     this.director = new BossDirector(this);
-    this.audio.setBoss(false);
+    this.ambient = new AmbientManager(this);
+    this.audio.setTrack("stage");
+    this.fx.play("warp-in", spawn.x, spawn.y, { priority: true });
     this.kills = 0;
     this.runGold = 0;
     this.time = 0;
@@ -92,15 +109,19 @@ export class Game {
       world.arenaActive = true;
       this.toast("PORTAL TRANSIT · BOSS ARENA", 3);
     } else {
-      const route = ["forest", "dungeon", "graveyard", "volcano", "base"];
-      const next = route[(route.indexOf(world.stage) + 1) % route.length];
+      const next = PORTAL_ROUTE[(PORTAL_ROUTE.indexOf(world.stage) + 1) % PORTAL_ROUTE.length];
       this.world = new World(next);
       const point = this.world.safePoint(2048, 2048, this.player.radius);
       this.player.x = point.x; this.player.y = point.y;
+      this.ambient?.reset();
       this.toast(`PORTAL TRANSIT · ${next.toUpperCase()}`, 3);
     }
-    this.fx.emit("holy", this.player.x, this.player.y);
+    // Stage transition: white-out flash, warp-in beam at the arrival point.
+    this.fx.flash = 0.35;
+    this.fx.play("warp-in", this.player.x, this.player.y, { priority: true });
+    this.fx.emit("holy", this.player.x, this.player.y, 0, 0, true);
     this.fx.shake = 3;
+    this.audio.effect("portal");
   }
   togglePause() {
     if (this.state === "playing") {
@@ -144,6 +165,8 @@ export class Game {
     this.weapons.update(dt);
     if (this.state !== "playing") return;
     this.pickups.update(dt);
+    this.ambient.update(dt);
+    if (this.state !== "playing") return;
     this.fx.update(dt);
     if (this.player.xp >= this.player.need) {
       this.player.levelUp();
@@ -168,6 +191,7 @@ export class Game {
         document.querySelector("#toast").textContent = "";
     }
     try {
+      this.multiplayer.update(dt);
       if (this.state === "playing") {
         this.accumulator += dt;
         let steps = 0;
@@ -221,7 +245,9 @@ export class Game {
     this.world.draw(ctx, cx, cy, w, h, this.ambientTime);
     if (!ambient && p) {
       this.pickups.draw(ctx, cx, cy, this.ambientTime, w, h);
+      this.fx.drawPlayed(ctx, cx, cy, true);
       this.enemies.draw(ctx, cx, cy, this.ambientTime, w, h);
+      this.multiplayer.draw(ctx, cx, cy, this.time, drawHero, HEROES);
       if (this.weapons.weapons.some((x) => x.id === "holy")) {
         ctx.strokeStyle = "#e4d89766";
         ctx.lineWidth = 1;
@@ -255,6 +281,7 @@ export class Game {
       );
       this.weapons.draw(ctx, cx, cy, this.time);
       this.skills.draw(ctx, cx, cy, this.time);
+      this.ambient.draw(ctx, cx, cy, this.ambientTime, w, h);
       this.fx.draw(ctx, cx, cy);
       if (p.dashCooldown <= 0) {
         ctx.fillStyle = "#e1c681";
@@ -307,6 +334,7 @@ export class Game {
     v.addColorStop(1, "#030a08c9");
     ctx.fillStyle = v;
     ctx.fillRect(0, 0, w, h);
+    if (!ambient && p) this.world.drawWaypoint(ctx, cx, cy, w, h, this.ambientTime);
     if (this.fx.flash > 0 && !this.fx.reduced) {
       ctx.fillStyle = `rgba(255,240,218,${this.fx.flash * 1.5})`;
       ctx.fillRect(0, 0, w, h);
@@ -325,6 +353,11 @@ Object.defineProperty(window, "deadwoodDiagnostics", {
     level: game.player?.level || 0,
     hp: game.player?.hp || 0,
     errors: [...game.errors],
+    stage: game.world?.stage,
+    gear: game.player ? { ...game.player.gear } : null,
+    buffs: game.player ? { ...game.player.buffs } : null,
+    critters: game.ambient?.count || 0,
+    coop: game.multiplayer?.statusLabel(),
     weapons:
       game.weapons?.weapons.map((w) => ({
         id: w.id,

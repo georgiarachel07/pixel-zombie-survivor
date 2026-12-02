@@ -1,4 +1,10 @@
-import { segmentRect } from "./Combat.js?v=2.1.0";
+import { segmentRect } from "./Combat.js?v=2.3.0";
+import { baked, drawBakedFrame } from "./FXManager.js?v=2.3.0";
+// Deterministic per-cell noise for stage layout (same city every run, no Math.random in build()).
+const hash2 = (x, y) => Math.abs(Math.sin(x * 127.1 + y * 311.7) * 43758.5453) % 1;
+export const CITY_ROADS = [1088, 1568, 2048, 2528, 3008];
+export const CITY_ROAD_W = 96;
+export const SAFE_RADIUS = 260;
 export class World {
   constructor(stage) {
     this.stage = stage;
@@ -14,6 +20,9 @@ export class World {
     this.flowCell = -1;
     this.geometryDirty = false;
     this.route = { x: 0, y: 0 };
+    this.roads = [];
+    this.lights = [];
+    this.safeZones = [{ x: 2048, y: 2048, r: stage === "city" ? SAFE_RADIUS : 110 }];
     this.build();
     if (stage !== "forest") {
       let n = 256 * 256;
@@ -77,6 +86,7 @@ export class World {
       for (let i = 0; i < 12; i++)
         this.add("rock", 1300 + i * 139, 1400 + ((i * 191) % 1400), 24, 18);
     }
+    if (this.stage === "city") this.buildCity();
     if (this.stage === "volcano") {
       for (let y of [1728, 2160, 2752]) {
         this.lava.push({ x: 0, y, w: 4096, h: 76 });
@@ -94,6 +104,96 @@ export class World {
         this.add("wall", x, 2480, 80, 18);
       }
     }
+  }
+  /** True when a rect overlaps a spawn-safe zone; layout code never places solids there. */
+  inSafeZone(x, y, w, h, pad = 0) {
+    return this.safeZones.some((z) => {
+      const nx = Math.max(x, Math.min(z.x, x + w)),
+        ny = Math.max(y, Math.min(z.y, y + h));
+      return Math.hypot(nx - z.x, ny - z.y) < z.r + pad;
+    });
+  }
+  /**
+   * Ruined City: a 5×5 road grid with blocks of collapsed buildings, ruined houses and rubble; wrecked cars
+   * sit on one side of each road so a lane always stays open. The central intersection is spawn-safe.
+   */
+  buildCity() {
+    const R = CITY_ROADS,
+      half = CITY_ROAD_W / 2,
+      span = R[R.length - 1] - R[0];
+    for (const c of R) {
+      this.roads.push({ x: R[0] - half, y: c - half, w: span + CITY_ROAD_W, h: CITY_ROAD_W, horizontal: true });
+      this.roads.push({ x: c - half, y: R[0] - half, w: CITY_ROAD_W, h: span + CITY_ROAD_W, horizontal: false });
+    }
+    const place = (kind, x, y, w, h, hp) => {
+      if (this.inSafeZone(x, y, w, h, 12)) return null;
+      return this.add(kind, x, y, w, h, hp);
+    };
+    for (let i = 0; i < R.length - 1; i++)
+      for (let j = 0; j < R.length - 1; j++) {
+        const bx = R[i] + half + 18,
+          by = R[j] + half + 18,
+          bw = R[i + 1] - R[i] - CITY_ROAD_W - 36,
+          bh = R[j + 1] - R[j] - CITY_ROAD_W - 36,
+          n = hash2(i + 3, j + 7);
+        if (n < 0.4) {
+          // Collapsed tower: two solid wings with a rubble-filled gap that zombies funnel through.
+          const gap = 56,
+            wing = (bw - gap) / 2;
+          const a = place("building", bx, by + 20, wing, bh - 60);
+          const b = place("building", bx + wing + gap, by + 40, wing, bh - 100);
+          if (a) a.seed = n;
+          if (b) {
+            b.seed = n + 0.3;
+            b.collapsed = true;
+          }
+          place("rubble", bx + wing + 8, by + bh / 2 - 12, 40, 24, 60);
+        } else if (n < 0.8) {
+          // Ruined houses on a grid of lots.
+          for (let u = 0; u < 3; u++)
+            for (let v = 0; v < 2; v++) {
+              const m = hash2(i * 7 + u, j * 5 + v);
+              if (m < 0.18) {
+                place("rubble", bx + u * 112 + 20, by + v * 150 + 40, 34, 20, 60);
+                continue;
+              }
+              const h = place("house", bx + u * 112 + 8, by + v * 150 + 22, 76, 58);
+              if (h) {
+                h.seed = m;
+                h.collapsed = m > 0.72;
+              }
+            }
+        } else {
+          // Open plaza with scattered debris and a burnt-out bus.
+          const bus = place("car", bx + bw / 2 - 40, by + bh / 2 - 12, 80, 24);
+          if (bus) {
+            bus.seed = n;
+            bus.bus = true;
+          }
+          for (let k = 0; k < 4; k++)
+            place("rubble", bx + 30 + hash2(k, i) * (bw - 70), by + 30 + hash2(j, k) * (bh - 60), 26, 18, 60);
+        }
+      }
+    // Wrecked cars: on the edge half of roads, between intersections, never in the safe zone.
+    for (let a = 0; a < R.length; a++)
+      for (let b = 0; b < R.length - 1; b++) {
+        const m = hash2(a * 13 + 1, b * 17 + 2);
+        if (m < 0.35) continue;
+        const along = R[b] + half + 40 + m * (R[b + 1] - R[b] - CITY_ROAD_W - 120),
+          side = m > 0.67 ? -1 : 1;
+        const h = place("car", along, R[a] + side * 26 - 9, 36, 18);
+        if (h) h.seed = m;
+        if (m > 0.55) {
+          const v = place("car", R[a] + side * 26 - 9, along + 30, 18, 36);
+          if (v) {
+            v.seed = 1 - m;
+            v.vertical = true;
+          }
+        }
+      }
+    for (const x of R)
+      for (const y of R)
+        if (!this.inSafeZone(x - 60, y - 60, 4, 4)) this.lights.push({ x: x - 56, y: y - 56 });
   }
   bakeNavigation() {
     if (!this.flow) return;
@@ -214,11 +314,47 @@ export class World {
     }
     p.keys--;
     o.unlocked = true;
-    o.active = false;
-    g.enterPortal?.(this, o);
+    o.state = "open";
+    o.transit = 0.6;
+    p.immunity = Math.max(p.immunity, 1);
+    g.fx.play?.("warp-out", p.x, p.y, { priority: true });
+    g.fx.ring?.(o.x + o.w / 2, o.y + o.h / 2, 40, "#8de6e0", 0.6);
     g.toast("PORTAL STABILIZED · TRANSIT ACTIVE");
     g.audio.effect("chest");
+    if (!g.fx.play) this.finishTransit(g, o);
     return true;
+  }
+  finishTransit(g, o) {
+    o.active = false;
+    o.state = "spent";
+    g.enterPortal?.(this, o);
+  }
+  /**
+   * Portal waypoint states: dormant (formed, idle) → ready (you stand in range holding a key) → open
+   * (key spent, warp sequence) → spent (transit). Static portals follow the same states.
+   */
+  updatePortals(dt, g) {
+    const p = g.player;
+    let nearest = null,
+      best = Infinity;
+    for (const o of this.obstacles) {
+      if (!o.active || o.kind !== "portal") continue;
+      const d = Math.hypot(p.x - o.x - o.w / 2, p.y - o.y - o.h / 2);
+      if (o.state === "open") {
+        o.transit -= dt;
+        if (o.transit <= 0) {
+          this.finishTransit(g, o);
+          return;
+        }
+        continue;
+      }
+      o.state = d < 72 && p.keys > 0 ? "ready" : "dormant";
+      if (d < best) {
+        best = d;
+        nearest = o;
+      }
+    }
+    this.waypoint = nearest;
   }
   damageSegment(x0, y0, x1, y1, damage, g, r = 1, penetrate = false) {
     let hit = false;
@@ -266,6 +402,8 @@ export class World {
       this.interact(g);
       g.input.interact = false;
     }
+    this.updatePortals(dt, g);
+    if (g.world !== this) return;
     this.hazardClock -= dt;
     if (this.hazardClock <= 0) {
       this.hazardClock = 0.5;
@@ -370,6 +508,7 @@ export class World {
         graveyard: ["#222733", "#3b414c"],
         volcano: ["#2c2527", "#453638"],
         base: ["#1d2a2c", "#35474a"],
+        city: ["#1e2120", "#2c302d"],
       },
       C = colors[stage] || colors.forest;
     ctx.fillStyle = C[0];
@@ -396,12 +535,17 @@ export class World {
             stage === "forest" ? 3 : 1,
           );
           ctx.fillRect(sx + 19, sy + 24, 3, 1);
+          if (stage === "city" && n > 0.82) {
+            ctx.fillStyle = "#3a3f36";
+            ctx.fillRect(sx + 10, sy + 14, 5, 2);
+          }
           if (stage === "graveyard" && n > 0.7) {
             ctx.fillStyle = "#48534d";
             ctx.fillRect(sx + 8, sy + 12, 1, 3);
           }
         }
       }
+    if (stage === "city") this.drawRoads(ctx, cx, cy, w, h);
     for (let o of this.lava) {
       let y = o.y - cy;
       if (y > h || y + o.h < 0) continue;
@@ -443,7 +587,9 @@ export class World {
       if (x < -90 || y < -90 || x > w + 60 || y > h + 60) continue;
       ctx.fillStyle = "#080f1688";
       ctx.fillRect(x + 4, y + 7, o.w + 5, o.h + 4);
-      if (o.kind === "tree") {
+      if (o.kind === "building" || o.kind === "house" || o.kind === "car" || o.kind === "rubble") {
+        this.drawCityObject(ctx, o, x, y, time);
+      } else if (o.kind === "tree") {
         ctx.fillStyle = "#544633";
         ctx.fillRect(x + 4, y - 6, 7, 23);
         ctx.fillStyle = "#14291a";
@@ -477,6 +623,20 @@ export class World {
         ctx.fillRect(x + 4, y - 8, o.w - 8, 5);
         ctx.fillStyle = o.unlocked ? "#d6ffff" : "#5b4a58";
         ctx.fillRect(x + o.w / 2 - 3, y - 6, 6, 10);
+        const rift = baked("portal");
+        if (rift) {
+          const open = o.state === "open",
+            ready = o.state === "ready";
+          drawBakedFrame(ctx, rift, time + o.x * 0.01, x + o.w / 2, y + o.h, {
+            alpha: open ? 1 : ready ? 0.95 : 0.55,
+            scale: open ? 1.25 + Math.sin(time * 20) * 0.05 : ready ? 1.05 : 0.85,
+          });
+        }
+        if (o.state === "ready" && ((time * 3) | 0) % 2 === 0) {
+          ctx.fillStyle = "#d6ffff";
+          ctx.font = "bold 8px monospace";
+          ctx.fillText("[F]", x + o.w / 2 - 8, y - 34);
+        }
       } else {
         ctx.fillStyle =
           o.kind === "crate"
@@ -508,7 +668,160 @@ export class World {
       }
     }
   }
+  drawRoads(ctx, cx, cy, w, h) {
+    for (const r of this.roads) {
+      const x = r.x - cx,
+        y = r.y - cy;
+      if (x > w || y > h || x + r.w < 0 || y + r.h < 0) continue;
+      ctx.fillStyle = "#3b3e3a";
+      ctx.fillRect(x - 4, y - 4, r.w + 8, r.h + 8);
+      ctx.fillStyle = "#262827";
+      ctx.fillRect(x, y, r.w, r.h);
+    }
+    // lane dashes + cracks, drawn only over visible road
+    ctx.fillStyle = "#a8925366";
+    for (const r of this.roads) {
+      const x = r.x - cx,
+        y = r.y - cy;
+      if (x > w || y > h || x + r.w < 0 || y + r.h < 0) continue;
+      if (r.horizontal)
+        for (let k = Math.max(0, Math.floor(-x / 40) * 40); k < Math.min(r.w, w - x + 40); k += 40)
+          ctx.fillRect(x + k, y + r.h / 2 - 1, 20, 2);
+      else
+        for (let k = Math.max(0, Math.floor(-y / 40) * 40); k < Math.min(r.h, h - y + 40); k += 40)
+          ctx.fillRect(x + r.w / 2 - 1, y + k, 2, 20);
+    }
+    ctx.fillStyle = "#171918";
+    for (let gy = Math.floor(cy / 64); gy < (cy + h) / 64; gy++)
+      for (let gx = Math.floor(cx / 64); gx < (cx + w) / 64; gx++) {
+        const n = hash2(gx, gy);
+        if (n < 0.86) continue;
+        const px = gx * 64 + n * 30,
+          py = gy * 64 + 20;
+        if (!this.roads.some((r) => px > r.x && px < r.x + r.w && py > r.y && py < r.y + r.h)) continue;
+        ctx.fillRect(px - cx, py - cy, 9, 1);
+        ctx.fillRect(px - cx + 8, py - cy + 1, 1, 5);
+        ctx.fillRect(px - cx + 3, py - cy - 3, 1, 3);
+      }
+    for (const l of this.lights) {
+      const x = l.x - cx,
+        y = l.y - cy;
+      if (x < -20 || y < -60 || x > w + 20 || y > h + 20) continue;
+      ctx.fillStyle = "#4a4f4a";
+      ctx.fillRect(x, y - 34, 2, 36);
+      ctx.fillRect(x, y - 34, 9, 2);
+      ctx.fillStyle = hash2(l.x, l.y) > 0.5 ? "#f1d48a" : "#504c3c";
+      ctx.fillRect(x + 7, y - 32, 3, 2);
+    }
+  }
+  drawCityObject(ctx, o, x, y, time) {
+    const R = (a, b, ww, hh, c) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(a, b, ww, hh);
+    };
+    const n = o.seed || 0;
+    if (o.kind === "building") {
+      const tall = 40;
+      R(x, y - tall, o.w, o.h + tall, "#3c403d");
+      R(x, y - tall, o.w, 4, "#5c625a");
+      R(x, y + o.h - 6, o.w, 6, "#2a2d2a");
+      for (let wy = y - tall + 10; wy < y + o.h - 12; wy += 16)
+        for (let wx = x + 8; wx < x + o.w - 10; wx += 18) {
+          const m = hash2(wx + o.x, wy + o.y);
+          R(wx, wy, 8, 9, m > 0.7 ? "#151817" : m > 0.12 ? "#2a3434" : "#c7a852");
+          if (m > 0.85) R(wx + 2, wy + 9, 4, 3, "#151817");
+        }
+      if (o.collapsed) {
+        // broken top edge + spilled debris
+        ctx.fillStyle = "#1e2120";
+        for (let k = 0; k < o.w; k += 12) {
+          const d = 6 + hash2(k, o.y) * 22;
+          ctx.fillRect(x + k, y - tall, 12, d);
+        }
+        R(x - 6, y + o.h - 2, o.w * 0.4, 6, "#4a4d47");
+      }
+    } else if (o.kind === "house") {
+      const roof = ["#6d3b2c", "#4f4136", "#5b3434"][((n * 10) | 0) % 3];
+      R(x, y - 10, o.w, o.h + 10, "#59584c");
+      R(x + 4, y + 12, 12, 14, "#1b1d1a");
+      R(x + o.w - 26, y + 18, 16, 20, "#2b2a24");
+      if (!o.collapsed) {
+        R(x - 4, y - 24, o.w + 8, 16, roof);
+        R(x + 6, y - 32, o.w - 12, 10, roof);
+        R(x - 4, y - 24, o.w + 8, 2, "#8a5a44");
+      } else {
+        R(x - 2, y - 18, o.w * 0.55, 10, roof);
+        R(x + o.w * 0.5, y - 6, o.w * 0.5, 5, "#3a3530");
+        R(x + o.w * 0.6, y + 2, 10, 6, "#6b6a5c");
+      }
+    } else if (o.kind === "car") {
+      const body = o.bus ? "#7a6b2f" : ["#6b3a32", "#3c4f5c", "#5a5a52", "#4a5d3e"][((n * 40) | 0) % 4];
+      R(x, y - 6, o.w, o.h + 6, "#151716");
+      R(x + 1, y - 5, o.w - 2, o.h + 4, body);
+      if (o.vertical) {
+        R(x + 3, y + 4, o.w - 6, 8, "#1c2628");
+        R(x + 3, y + o.h - 12, o.w - 6, 5, "#1c2628");
+      } else {
+        R(x + 6, y - 4, o.bus ? o.w - 12 : 10, 6, "#1c2628");
+        if (!o.bus) R(x + o.w - 16, y - 4, 8, 6, "#1c2628");
+      }
+      R(x + 4 + n * 10, y + 2, 6, 3, "#8a4d2a");
+      if (n > 0.6) {
+        // smoldering wreck
+        const s = ((time * 6 + n * 10) | 0) % 3;
+        R(x + o.w / 2 - 2, y - 10 - s * 3, 4, 3, "#55555088");
+      }
+    } else {
+      R(x, y - 6, o.w, o.h + 6, "#4a4d47");
+      R(x + 4, y - 10, o.w - 10, 6, "#5d615a");
+      R(x + 8, y - 3, 6, 4, "#33362f");
+      R(x + o.w - 12, y + 2, 7, 3, "#6e6a5a");
+    }
+  }
+  /** Edge-of-screen arrow toward the nearest portal when it is off-screen. */
+  drawWaypoint(ctx, cx, cy, w, h, time) {
+    const o = this.waypoint;
+    if (!o || !o.active) return;
+    const tx = o.x + o.w / 2 - cx,
+      ty = o.y + o.h / 2 - cy;
+    if (tx > 16 && ty > 16 && tx < w - 16 && ty < h - 16) return;
+    const mx = w / 2,
+      my = h / 2,
+      a = Math.atan2(ty - my, tx - mx),
+      k = Math.min((w / 2 - 22) / Math.abs(Math.cos(a) || 1e-6), (h / 2 - 22) / Math.abs(Math.sin(a) || 1e-6)),
+      ax = mx + Math.cos(a) * k,
+      ay = my + Math.sin(a) * k,
+      pulse = 1 + Math.sin(time * 6) * 0.15;
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(a);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = "#0b1410cc";
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.lineTo(-7, -8);
+    ctx.lineTo(-7, 8);
+    ctx.fill();
+    ctx.fillStyle = o.state === "ready" ? "#d6ffff" : "#8de6e0";
+    ctx.beginPath();
+    ctx.moveTo(8, 0);
+    ctx.lineTo(-5, -6);
+    ctx.lineTo(-5, 6);
+    ctx.fill();
+    ctx.restore();
+    ctx.font = "bold 7px monospace";
+    ctx.fillStyle = "#8de6e0";
+    const dist = Math.round(Math.hypot(tx - mx, ty - my) / 16);
+    ctx.fillText(`PORTAL ${dist}m`, Math.max(4, Math.min(w - 50, ax - 20)), Math.max(10, Math.min(h - 4, ay + 16)));
+  }
   drawAtmosphere(ctx, cx, cy, w, h, time) {
+    if (this.stage === "city")
+      for (let i = 0; i < 16; i++) {
+        let x = (i * 97 + time * (6 + (i % 3) * 3) - cx * 0.15) % w,
+          y = (i * 53 + Math.sin(time * 0.5 + i) * 10 - cy * 0.15) % h;
+        ctx.fillStyle = "#9a958622";
+        ctx.fillRect((x + w) % w, (y + h) % h, 2, 2);
+      }
     if (this.stage === "graveyard") {
       for (let i = 0; i < 7; i++) {
         let y = (i * 87 + time * 3 - cy * 0.2) % h;

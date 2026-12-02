@@ -1,3 +1,4 @@
+import { GEAR, POTIONS } from "./data.js?v=2.3.0";
 export class Player {
   constructor(hero, meta) {
     this.hero = hero;
@@ -26,18 +27,72 @@ export class Player {
     this.keys = 2;
     this.lastX = 1;
     this.lastY = 0;
+    // v2.3 equipment and timed potion buffs.
+    this.gear = { armor: null, helmet: null };
+    this.buffs = {};
+    this.regenBank = 0;
+    this.lastLoot = "";
+  }
+  gearStat(stat) {
+    let n = 0;
+    for (const slot of ["armor", "helmet"]) {
+      const g = this.gear[slot];
+      if (g) n += GEAR[slot][g.tier][stat] || 0;
+    }
+    return n;
+  }
+  buff(id) {
+    return (this.buffs[id] || 0) > 0;
+  }
+  get damageReduction() {
+    return Math.min(0.75, this.gearStat("reduce") + (this.buff("iron") ? POTIONS.iron.reduce : 0));
+  }
+  /**
+   * Equip gear if it is an upgrade. Returns "equipped" or "salvaged" (duplicate / lower tier → gold).
+   */
+  equip(slot, tier) {
+    const current = this.gear[slot];
+    if (current && current.tier >= tier) return "salvaged";
+    const before = this.gearStat("hp");
+    this.gear[slot] = { tier, name: GEAR[slot][tier].name };
+    const gained = this.gearStat("hp") - before;
+    this.maxHp += gained;
+    this.hp = Math.min(this.maxHp, this.hp + gained);
+    return "equipped";
+  }
+  /** Apply a potion. Instant heals return the HP restored; timed potions refresh (not stack) duration. */
+  drink(id) {
+    const def = POTIONS[id];
+    if (!def) return 0;
+    if (def.heal || def.healPct) {
+      const before = this.hp;
+      this.hp = Math.min(this.maxHp, this.hp + (def.heal || this.maxHp * def.healPct));
+      return this.hp - before;
+    }
+    this.buffs[id] = Math.max(this.buffs[id] || 0, def.time);
+    return 0;
   }
   get speed() {
-    return this.baseSpeed * (1 + (this.passives.boots || 0) * 0.1);
+    return (
+      this.baseSpeed *
+      (1 + (this.passives.boots || 0) * 0.1 + (this.buff("haste") ? POTIONS.haste.speed : 0))
+    );
   }
   get armor() {
-    return this.baseArmor + (this.passives.armor || 0) * 2;
+    return this.baseArmor + (this.passives.armor || 0) * 2 + this.gearStat("armor");
   }
   get magnet() {
-    return this.baseMagnet + (this.passives.magnet || 0) * 55;
+    return (
+      (this.baseMagnet + (this.passives.magnet || 0) * 55 + this.gearStat("magnet")) *
+      (this.buff("magnet") ? POTIONS.magnet.magnet : 1)
+    );
   }
   get damage() {
-    return this.attack * (1 + (this.passives.battery || 0) * 0.12);
+    return (
+      this.attack *
+      (1 + (this.passives.battery || 0) * 0.12) *
+      (1 + (this.buff("rage") ? POTIONS.rage.damage : 0))
+    );
   }
   get critChance() {
     return Math.min(
@@ -55,6 +110,19 @@ export class Player {
     this.invulnerable = Math.max(0, this.invulnerable - dt);
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     this.dashTimer = Math.max(0, this.dashTimer - dt);
+    for (const id in this.buffs) {
+      this.buffs[id] -= dt;
+      if (this.buffs[id] <= 0) delete this.buffs[id];
+    }
+    const regen = this.gearStat("regen");
+    if (regen > 0 && this.hp > 0 && this.hp < this.maxHp) {
+      this.regenBank += regen * dt;
+      if (this.regenBank >= 1) {
+        const whole = Math.floor(this.regenBank);
+        this.hp = Math.min(this.maxHp, this.hp + whole);
+        this.regenBank -= whole;
+      }
+    }
     let x =
         Number(input.keys.has("d") || input.keys.has("arrowright")) -
         Number(input.keys.has("a") || input.keys.has("arrowleft")) +
@@ -98,7 +166,8 @@ export class Player {
       this.invulnerable = 0.25;
       return;
     }
-    this.hp = Math.max(0, this.hp - Math.max(1, amount - this.armor));
+    const taken = Math.max(1, (amount - this.armor) * (1 - this.damageReduction));
+    this.hp = Math.max(0, this.hp - taken);
     this.invulnerable = 0.65;
     game.fx.flash = 0.14;
     game.fx.shake = 4;

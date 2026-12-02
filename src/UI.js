@@ -7,9 +7,12 @@ import {
   BOSS_SCHEDULE,
   STAGES,
   CLASS_SKILLS,
-} from "./data.js?v=2.2.0";
-import { drawHero } from "./Sprites.js?v=2.1.0";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=2.1.0";
+  GEAR,
+  POTIONS,
+  TIER_COLORS,
+} from "./data.js?v=2.3.0";
+import { drawHero } from "./Sprites.js?v=2.3.0";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=2.3.0";
 export const clock = (t) =>
   `${Math.floor(Math.max(0, t) / 60)
     .toString()
@@ -74,11 +77,92 @@ export class UI {
     document.querySelector("#interact").hidden = true;
     document.querySelector("#arena").classList.remove("playing", "expanded");
     this.show(
-      `<div class="menu"><div class="eyeline">NO RESCUE IS COMING</div><h1>DEADWOOD<br><span>SIGNAL.</span></h1><p class="intro">The last transmission went silent.<br>Now the dead are listening.<br>Build your arsenal. Survive the night.</p><div class="menu-actions"><button class="primary" id="deploy">DEPLOY SURVIVOR →</button><button id="shop">UPGRADE SHOP</button><button id="guide">FIELD GUIDE</button></div><div class="meta-line">${g.save.data.runs} RUNS &nbsp; / &nbsp; <b>${g.save.data.gold} GOLD</b> &nbsp; / &nbsp; BEST ${g.save.data.bestKills} KILLS</div></div>`,
+      `<div class="menu"><div class="eyeline">NO RESCUE IS COMING</div><h1>DEADWOOD<br><span>SIGNAL.</span></h1><p class="intro">The last transmission went silent.<br>Now the dead are listening.<br>Build your arsenal. Survive the night.</p><div class="menu-actions"><button class="primary" id="deploy">DEPLOY SURVIVOR →</button><button id="shop">UPGRADE SHOP</button><button id="guide">FIELD GUIDE</button><button id="coop">CO-OP LOBBY${g.multiplayer?.connected ? " · " + g.multiplayer.peers.size + " ONLINE" : ""}</button></div><div class="meta-line">${g.save.data.runs} RUNS &nbsp; / &nbsp; <b>${g.save.data.gold} GOLD</b> &nbsp; / &nbsp; BEST ${g.save.data.bestKills} KILLS</div></div>`,
     );
     this.overlay.querySelector("#deploy").onclick = () => this.select();
     this.overlay.querySelector("#shop").onclick = () => this.shop();
     this.overlay.querySelector("#guide").onclick = () => this.guide();
+    this.overlay.querySelector("#coop").onclick = () => this.lobby();
+    g.audio.setTrack?.("menu");
+  }
+  /** Co-op lobby: LOCAL room codes (same browser), DIRECT copy/paste WebRTC, and ONLINE room codes. */
+  lobby(view = "main", extra = {}) {
+    const g = this.game,
+      mp = g.multiplayer,
+      esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    if (!mp) return;
+    const peers = [...mp.peers.values()]
+        .map((p) => `<li>${esc(p.name)} · ${esc(p.hero || "")}${p.level ? " · LV" + p.level : ""}${p.stage ? " · " + esc(p.stage) : ""}</li>`)
+        .join(""),
+      status = `<div class="lobby-status ${mp.state}"><b>${esc(mp.statusLabel())}</b>${mp.state === "error" ? `<p>${esc(mp.error)}</p>` : ""}${peers ? `<ul>${peers}</ul>` : ""}</div>`;
+    let body = "";
+    if (view === "direct-host")
+      body = `<p><b>Step 1.</b> Send this offer code to your partner.</p><textarea id="offer" readonly rows="4">${esc(extra.offer || "Generating…")}</textarea><button id="copy-offer">Copy offer</button><p><b>Step 2.</b> Paste the answer code they send back.</p><textarea id="answer" rows="4" placeholder="Paste answer code"></textarea><div class="menu-actions"><button class="primary" id="connect">CONNECT →</button><button id="back-lobby">Back</button></div>`;
+    else if (view === "direct-join")
+      body = `<p><b>Step 1.</b> Paste the host's offer code.</p><textarea id="offer" rows="4" placeholder="Paste offer code">${esc(extra.offerIn || "")}</textarea><button id="make-answer">Create answer</button><p><b>Step 2.</b> Send this answer code back to the host.</p><textarea id="answer" readonly rows="4">${esc(extra.answer || "")}</textarea><button id="copy-answer" ${extra.answer ? "" : "disabled"}>Copy answer</button><div class="menu-actions"><button id="back-lobby">Back</button></div>`;
+    else
+      body = `<label class="lobby-name">CALLSIGN<input id="mp-name" maxlength="12" value="${esc(mp.name)}"></label>
+        <div class="lobby-grid">
+          <div class="lobby-card"><span class="tiny">LOCAL · SAME BROWSER</span><p>Open the game in another tab or window on this device and share the room code.</p><div class="menu-actions"><button class="primary" id="host">HOST ROOM</button></div><label>ROOM CODE<input id="code" maxlength="5" placeholder="ABCDE" value="${mp.mode === "local" ? esc(mp.code) : ""}"></label><button id="join">JOIN</button></div>
+          <div class="lobby-card"><span class="tiny">DIRECT · NO SERVER</span><p>WebRTC with copy/paste codes. Works on the same network; may fail across strict firewalls.</p><div class="menu-actions"><button id="direct-host">CREATE OFFER</button><button id="direct-join">I HAVE AN OFFER</button></div></div>
+          <div class="lobby-card"><span class="tiny">ONLINE · ROOM CODE</span><p>${mp.signalingUrl ? "Signaling server configured." : "Needs a signaling server. <b>Not configured</b> in this build."}</p><div class="menu-actions"><button id="online-host">HOST ONLINE</button><button id="online-join">JOIN ONLINE</button></div></div>
+        </div>
+        <p class="muted">Presence co-op: each survivor fights their own horde and sees partners as ghosts on the same stage.</p>
+        <div class="menu-actions">${mp.state !== "offline" && mp.state !== "error" ? '<button id="leave">LEAVE ROOM</button>' : ""}<button id="back">Back</button></div>`;
+    this.show(`<div class="panel lobby"><div class="panel-head"><div><span class="tiny">SIGNAL BOOSTER</span><h2>Co-op lobby</h2></div></div>${status}${body}</div>`, view === "main");
+    const $ = (q) => this.overlay.querySelector(q),
+      name = () => ($("#mp-name")?.value || mp.name).trim().toUpperCase() || "SURVIVOR",
+      refresh = () => this.lobby(view, extra);
+    if (this.unlisten) this.unlisten();
+    this.unlisten = mp.onChange(() => {
+      if (view !== "main" || this.lobbyQueued) return;
+      // Re-render once per frame at most, outside the event that changed the state.
+      this.lobbyQueued = true;
+      requestAnimationFrame(() => {
+        this.lobbyQueued = false;
+        if (this.overlay.querySelector(".lobby") && this.game.state === "menu") refresh();
+      });
+    });
+    $("#back")?.addEventListener("click", () => {
+      this.unlisten?.();
+      this.unlisten = null;
+      this.menu();
+    });
+    $("#back-lobby")?.addEventListener("click", () => this.lobby());
+    $("#leave")?.addEventListener("click", () => mp.leave());
+    $("#host")?.addEventListener("click", () => mp.host(name()));
+    $("#join")?.addEventListener("click", () => mp.join($("#code").value, name()));
+    $("#online-host")?.addEventListener("click", () => mp.online("host"));
+    $("#online-join")?.addEventListener("click", () => mp.online("guest", $("#code")?.value || ""));
+    $("#direct-host")?.addEventListener("click", async () => {
+      mp.name = name();
+      this.lobby("direct-host", {});
+      const offer = await mp.createOffer();
+      if (offer) this.lobby("direct-host", { offer });
+      else this.lobby();
+    });
+    $("#direct-join")?.addEventListener("click", () => {
+      mp.name = name();
+      this.lobby("direct-join", {});
+    });
+    $("#make-answer")?.addEventListener("click", async () => {
+      const offerIn = $("#offer").value,
+        answer = await mp.acceptOffer(offerIn);
+      if (answer) this.lobby("direct-join", { offerIn, answer });
+      else this.lobby();
+    });
+    $("#connect")?.addEventListener("click", async () => {
+      if (await mp.acceptAnswer($("#answer").value)) this.lobby();
+      else this.lobby();
+    });
+    const copy = (id) => {
+      const t = $(id);
+      t.select();
+      navigator.clipboard?.writeText(t.value).catch(() => document.execCommand?.("copy"));
+      g.toast("CODE COPIED", 1.5);
+    };
+    $("#copy-offer")?.addEventListener("click", () => copy("#offer"));
+    $("#copy-answer")?.addEventListener("click", () => copy("#answer"));
   }
   select() {
     const g = this.game,
@@ -170,7 +254,7 @@ export class UI {
         .map((s) => s.name + ": " + s.desc)
         .join(
           "<br>",
-        )}</p><p>Carry up to six weapons. Weapons and passives reach level 5. Collect a boss chest with a max-level weapon and its matching passive to evolve it.</p><p><b>Evolution recipes</b><br>${Object.values(
+        )}</p><p><b>Loot &amp; gear</b><br>Zombies drop potions (Health Tonic, Grand Elixir, Haste, Iron Skin, Lodestone, Berserker) and Tier 1–3 armor and helmets. Higher tiers grow more common as the night goes on; tanks drop more. Better gear equips automatically, and duplicates are salvaged for gold. Bosses always leave a reward chest (Tier 2–3 gear, rare potions, a key and gold) plus a burst of XP. Equipment and active potions show under your HP bar.</p><p><b>Portals</b><br>Holding a key forms a portal beside you. It glows <b>[F]</b> when you're in range, and an edge arrow points to the nearest portal off-screen. Spending a key opens the rift. Transit follows the route Forest → Dungeon → Graveyard → Volcano → Base → Ruined City.</p><p><b>Critters</b><br>Bats, birds and butterflies are scenery. Flying skulls and eyeballs flash before they swoop: dodge or dash through them to pop them for XP.</p><p>Carry up to six weapons. Weapons and passives reach level 5. Collect a boss chest with a max-level weapon and its matching passive to evolve it.</p><p><b>Evolution recipes</b><br>${Object.values(
         WEAPONS,
       )
         .filter((w) => w.name !== "Wunderwaffe")
@@ -230,9 +314,7 @@ export class UI {
       .classList.toggle("expanded", this.game.expanded);
     document.querySelector("#dash").hidden = false;
     document.querySelector("#skill").hidden = false;
-    document.querySelector("#interact").hidden = !["dungeon", "base"].includes(
-      this.game.world.stage,
-    );
+    document.querySelector("#interact").hidden = false;
     document.querySelector("#hero-label").textContent =
       this.game.player.hero.name.toUpperCase();
     document.querySelector("#mode-label").textContent =
@@ -244,6 +326,31 @@ export class UI {
         .scrollIntoView({ block: "center", behavior: "instant" }),
     );
     this.update(true);
+  }
+  /** Compact equipment row under the HP bar. Rebuilt only when its visible content changes. */
+  gearSlots(p) {
+    const slot = (id, label) => {
+        const item = p.gear[id];
+        if (!item)
+          return `<span class="slot empty" title="No ${id}">${label}</span>`;
+        const def = GEAR[id][item.tier];
+        return `<span class="slot" style="--tier:${TIER_COLORS[item.tier]}" title="${def.name} · T${item.tier} · +${def.armor} armor, -${Math.round(def.reduce * 100)}% damage">${label}<i>${item.tier}</i></span>`;
+      },
+      potions = Object.entries(p.buffs)
+        .map(([id, left]) => {
+          const def = POTIONS[id];
+          return `<span class="slot potion" style="--tier:${def.color};--left:${Math.max(0, Math.min(1, left / def.time)).toFixed(2)}" title="${def.name} · ${Math.ceil(left)}s"><b>${Math.ceil(left)}</b></span>`;
+        })
+        .join(""),
+      html =
+        slot("armor", "AR") +
+        slot("helmet", "HM") +
+        potions +
+        `<span class="loot">KEY ${p.keys}${p.lastLoot ? " · " + p.lastLoot.toUpperCase() : ""}</span>`;
+    if (html !== this.lastGear) {
+      this.lastGear = html;
+      document.querySelector("#gear-slots").innerHTML = html;
+    }
   }
   update(force = false) {
     const g = this.game,
@@ -279,6 +386,7 @@ export class UI {
           .map(([id, lv]) => `<span>${PASSIVES[id].name} ${lv}</span>`)
           .join("");
     }
+    this.gearSlots(p);
     const bosses = g.enemies.pool.filter((e) => e.active && (e.boss || e.half)),
       el = document.querySelector("#boss-hud");
     el.hidden = !bosses.length;
@@ -298,7 +406,7 @@ export class UI {
     document.querySelector("#interact").textContent =
       `[F] Activate portal · ${p.keys} keys`;
     document.querySelector("#mission-info").textContent =
-      `${STAGES[g.world.stage].name} · RUN ${clock(g.time)} · ${g.time >= g.mode.duration ? "FINAL BOSS" : "NEXT BOSS " + clock(g.director.nextSpawn)}${p.fireBuff > 0 ? " · RAPID FIRE" : ""}${p.immunity > 0 ? " · IMMUNE" : ""}`;
+      `${STAGES[g.world.stage].name} · RUN ${clock(g.time)} · ${g.time >= g.mode.duration ? "FINAL BOSS" : "NEXT BOSS " + clock(g.director.nextSpawn)}${p.fireBuff > 0 ? " · RAPID FIRE" : ""}${p.immunity > 0 ? " · IMMUNE" : ""}${g.multiplayer?.connected ? " · " + g.multiplayer.statusLabel() : ""}`;
     let dash = document.querySelector("#dash");
     dash.textContent =
       p.dashCooldown > 0 ? Math.ceil(p.dashCooldown) + "s" : "Dash";

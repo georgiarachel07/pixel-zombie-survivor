@@ -311,7 +311,7 @@ test("Ballista Bolt ignores armor, pierces every target, and crosses a full view
   assert.ok(e.hp < 10000);
 });
 test("stage mechanics: destructible tombs, locked portals, damaging lava and explosive barrels", () => {
-  assert.equal(Object.keys(STAGES).length, 5);
+  assert.equal(Object.keys(STAGES).length, 6);
   let grave = game("soldier", "graveyard"),
     tomb = grave.world.obstacles.find((o) => o.kind === "tomb");
   grave.world.damageObject(tomb, 1000, grave);

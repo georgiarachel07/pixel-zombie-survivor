@@ -133,3 +133,74 @@ export function drawHeldWeapon(ctx, p, x, y, time, disabled = false) {
   ctx.restore();
 }
 
+
+/**
+ * v2.3 robot companions. `r` = { x, y, angle, swing (0..1 or -1 idle), recoil (0..1), bob, evolved, level }.
+ * Sword-bot: round chassis on a thruster, blade arm that sweeps through its attack arc.
+ * Gun-bot: boxy hover turret whose barrel kicks back on each shot.
+ */
+export function drawRobot(ctx, kind, r, x, y, time) {
+  const R = (a, b, w, h, c) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(a, b, w, h);
+  };
+  const bob = Math.round(Math.sin(time * 5 + (kind === "gun" ? 1.7 : 0)) * 2);
+  x = Math.round(x);
+  y = Math.round(y) + bob;
+  // ground shadow + thruster glow
+  ctx.fillStyle = "#04080655";
+  ctx.beginPath();
+  ctx.ellipse(x, y + 14 - bob, 7, 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const flame = ((time * 20) | 0) % 2;
+  R(x - 2, y + 6, 4, 3 + flame, kind === "gun" ? "#ffcf6a" : "#8de6ff");
+  R(x - 1, y + 9 + flame, 2, 2, "#fff6d8");
+  const facing = Math.cos(r.angle || 0) < 0 ? -1 : 1;
+  if (kind === "sword") {
+    const trim = r.evolved ? "#f2c450" : "#8de6ff";
+    R(x - 7, y - 8, 14, 14, "#2c3a44");
+    R(x - 6, y - 7, 12, 12, "#7f97a3");
+    R(x - 6, y - 7, 12, 3, "#b8cdd6");
+    R(x - 4 + facing, y - 4, 8, 3, "#0f1a20");
+    R(x - 3 + facing * 2, y - 3, 2, 1, trim);
+    R(x + 1 + facing * 2, y - 3, 2, 1, trim);
+    R(x - 1, y - 12, 2, 4, "#5c6f79");
+    R(x - 2, y - 13, 4, 2, trim);
+    // blade arm: rotates with the swing progress
+    const base = r.angle || 0,
+      sweep = r.swing >= 0 ? base - 0.9 + 1.8 * r.swing : base + 0.6 * facing,
+      reach = r.evolved ? 22 : 18;
+    ctx.save();
+    ctx.translate(x + facing * 5, y - 1);
+    ctx.rotate(sweep);
+    R(0, -1, 5, 3, "#5c6f79");
+    R(5, -2, reach, 4, "#cfe3ea");
+    R(5, -2, reach, 1, "#ffffff");
+    R(5 + reach, -1, 3, 2, "#ffffff");
+    R(4, -4, 2, 8, trim);
+    ctx.restore();
+  } else {
+    const trim = r.evolved ? "#f2c450" : "#ffcf6a",
+      kick = Math.round((r.recoil || 0) * 4);
+    R(x - 8, y - 7, 16, 12, "#3a3428");
+    R(x - 7, y - 6, 14, 10, "#9a8f6c");
+    R(x - 7, y - 6, 14, 2, "#cfc39a");
+    R(x - 5, y - 3, 10, 3, "#1b1a14");
+    R(x - 3, y - 2, 6, 1, trim);
+    R(x - 9, y - 1, 2, 4, "#5c5440");
+    R(x + 7, y - 1, 2, 4, "#5c5440");
+    ctx.save();
+    ctx.translate(x, y - 1);
+    ctx.rotate(r.angle || 0);
+    if (Math.cos(r.angle || 0) < 0) ctx.scale(1, -1);
+    R(2 - kick, -2, 12, 4, "#4a4636");
+    R(2 - kick, -2, 12, 1, "#8a8466");
+    R(13 - kick, -1, 4, 2, "#22211a");
+    if (r.level >= 3 || r.evolved) R(4 - kick, 2, 9, 2, "#4a4636");
+    if (kick >= 2) {
+      R(17 - kick, -3, 4, 6, "#ffe08a");
+      R(20 - kick, -1, 4, 2, "#fff8dc");
+    }
+    ctx.restore();
+  }
+}

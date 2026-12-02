@@ -218,6 +218,32 @@ export const WEAPONS = {
     passive: "magnet",
     evolved: "Sentinel Swarm",
   },
+  robotSword: {
+    name: "Robot Sword",
+    desc: "A blade-arm robot dashes to the nearest zombie and carves directional arcs.",
+    cool: 1.15,
+    damage: 30,
+    radius: 46,
+    color: "#b9f1ff",
+    passive: "armor",
+    evolved: "Steel Tempest",
+    companion: "sword",
+    width: 1.8,
+    duration: 0.3,
+    knock: 90,
+  },
+  robotGun: {
+    name: "Robot Gun",
+    desc: "A hovering gun-bot locks on, recoils and fires bursts of slugs.",
+    cool: 0.95,
+    damage: 15,
+    speed: 470,
+    pierce: 1,
+    color: "#ffe08a",
+    passive: "cooldown",
+    evolved: "Sentry Overdrive",
+    companion: "gun",
+  },
   wunder: {
     name: "Wunderwaffe",
     desc: "Chains lightning through the horde.",
@@ -396,7 +422,49 @@ export const STAGES = {
     name: "Abandoned Military Base",
     desc: "Industrial rooms and explosive hazard barrels. Shoot barrels to chain blasts.",
   },
+  city: {
+    name: "Ruined City · Dead Streets",
+    desc: "Broken roads, wrecked cars and collapsed blocks. Buildings funnel the horde; streets stay open.",
+  },
 };
+/** Portal transit order; the last stage wraps back to the first. */
+export const PORTAL_ROUTE = ["forest", "dungeon", "graveyard", "volcano", "base", "city"];
+// v2.3 loot. Potions are timed (or instant) effects; gear sits in two slots on the player.
+export const POTIONS = {
+  heal: { name: "Health Tonic", desc: "Restore 30 HP.", heal: 30, color: "#e0455a", weight: 40 },
+  bigheal: { name: "Grand Elixir", desc: "Restore 50% HP.", healPct: 0.5, color: "#e045b4", weight: 8, rare: true },
+  haste: { name: "Haste Draught", desc: "+35% speed for 12s.", time: 12, speed: 0.35, color: "#45e0b4", weight: 18 },
+  iron: { name: "Iron Skin", desc: "+40% damage reduction for 10s.", time: 10, reduce: 0.4, color: "#8ea2bd", weight: 14 },
+  magnet: { name: "Lodestone Brew", desc: "Pull every gem in range ×4 for 8s.", time: 8, magnet: 4, color: "#4596e0", weight: 14 },
+  rage: { name: "Berserker Brew", desc: "+40% damage for 10s.", time: 10, damage: 0.4, color: "#e07a45", weight: 10, rare: true },
+};
+export const GEAR = {
+  armor: {
+    1: { name: "Padded Vest", armor: 1, reduce: 0.05, hp: 10 },
+    2: { name: "Riot Plate", armor: 2, reduce: 0.1, hp: 25 },
+    3: { name: "Exo Carapace", armor: 4, reduce: 0.16, hp: 45, regen: 0.6 },
+  },
+  helmet: {
+    1: { name: "Work Helmet", armor: 1, reduce: 0.03, hp: 5 },
+    2: { name: "Ballistic Helmet", armor: 1, reduce: 0.07, hp: 15, regen: 0.25 },
+    3: { name: "Visor of the Signal", armor: 2, reduce: 0.12, hp: 25, regen: 0.5, magnet: 30 },
+  },
+};
+export const TIER_COLORS = { 1: "#86d48a", 2: "#7cc0f2", 3: "#f2c450" };
+/** Gear tier odds shift up as the run goes on; t is run time in seconds (pace-adjusted). */
+export function rollTier(t, rand = Math.random, floor = 1) {
+  const r = rand(),
+    t3 = Math.min(0.25, Math.max(0, (t - 300) / 2400)),
+    t2 = Math.min(0.5, 0.15 + t / 1200);
+  return Math.max(floor, r < t3 ? 3 : r < t3 + t2 ? 2 : 1);
+}
+export function rollPotion(rand = Math.random, rareOnly = false) {
+  const list = Object.entries(POTIONS).filter(([, p]) => !rareOnly || p.rare),
+    total = list.reduce((n, [, p]) => n + p.weight, 0);
+  let r = rand() * total;
+  for (const [id, p] of list) if ((r -= p.weight) <= 0) return id;
+  return list[list.length - 1][0];
+}
 // Stateless descriptors keep the hot EnemyManager loop allocation-free while making
 // enemy composition easy to tune per wave.
 export const ENEMY_TYPES = {
