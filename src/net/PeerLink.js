@@ -116,18 +116,45 @@ export class PeerLink {
       };
     });
   }
+  /**
+   * Signaling messages are queued and spaced out: the public cloud server can drop messages that arrive in
+   * a burst. Offers/answers are also re-sent until acknowledged (see connect / onSignal).
+   */
   signal(m) {
-    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m));
+    (this.outbox ||= []).push(JSON.stringify(m));
+    if (this.pumping) return;
+    this.pumping = true;
+    const pump = () => {
+      const next = this.outbox.shift();
+      if (next === undefined || this.ws?.readyState !== 1) {
+        this.pumping = false;
+        if (next !== undefined) this.outbox.length = 0;
+        return;
+      }
+      this.ws.send(next);
+      setTimeout(pump, 120);
+    };
+    pump();
+  }
+  /** Wait for ICE gathering so the offer/answer carries every candidate (one message instead of a burst). */
+  gather(pc, ms = 2500) {
+    return new Promise((resolve) => {
+      if (pc.iceGatheringState === "complete") return resolve();
+      const t = setTimeout(resolve, ms);
+      pc.addEventListener("icegatheringstatechange", () => {
+        if (pc.iceGatheringState === "complete") {
+          clearTimeout(t);
+          resolve();
+        }
+      });
+    });
   }
   onConnection(cb) {
     this._onConn = cb;
   }
   makePeer(peerId) {
     const pc = new this.env.RTCPeerConnection({ iceServers: this.iceServers }),
-      rec = { pc, conn: new Conn(peerId, () => this.drop(peerId)), pending: [], opened: 0 };
-    pc.onicecandidate = (e) => {
-      if (e.candidate) this.signal({ type: "CANDIDATE", dst: peerId, payload: { candidate: e.candidate, connectionId: "dw" } });
-    };
+      rec = { pc, conn: new Conn(peerId, () => this.drop(peerId)), pending: [], opened: 0, expired: 0 };
     pc.onconnectionstatechange = () => {
       if (["failed", "closed", "disconnected"].includes(pc.connectionState)) {
         // "disconnected" can recover; give it a moment before giving up
@@ -169,20 +196,29 @@ export class PeerLink {
     const rec = this.makePeer(hostId);
     this.bind(rec, rec.pc.createDataChannel("ctrl", { ordered: true }));
     this.bind(rec, rec.pc.createDataChannel("state", { ordered: false, maxRetransmits: 0 }));
-    const offer = await rec.pc.createOffer();
-    await rec.pc.setLocalDescription(offer);
-    this.signal({ type: "OFFER", dst: hostId, payload: { sdp: rec.pc.localDescription, type: "data", connectionId: "dw" } });
+    rec.cid = "dc_" + token();
+    await rec.pc.setLocalDescription(await rec.pc.createOffer());
+    await this.gather(rec.pc);
+    const d = rec.pc.localDescription,
+      offer = { type: "OFFER", dst: hostId, payload: { sdp: { type: d.type, sdp: d.sdp }, type: "data", connectionId: rec.cid } };
+    this.signal(offer);
+    // re-send until the host answers (the cloud relay is best-effort)
+    rec.retry = setInterval(() => !rec.answered && this.signal(offer), 2000);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
+        clearInterval(rec.retry);
         this.drop(hostId);
         reject(new Error(rec.answered ? "CONNECTION_FAILED" : "ROOM_NOT_FOUND"));
       }, timeout);
       rec.ready = (conn) => {
         clearTimeout(timer);
+        clearInterval(rec.retry);
         resolve(conn);
       };
       rec.fail = (err) => {
+        if (rec.answered) return; // a late EXPIRE for an earlier copy of the offer
         clearTimeout(timer);
+        clearInterval(rec.retry);
         this.drop(hostId);
         reject(new Error(err));
       };
@@ -191,17 +227,28 @@ export class PeerLink {
   async onSignal(m) {
     const from = m.src;
     if (m.type === "OFFER") {
+      const cid = m.payload?.connectionId,
+        old = this.peers.get(from);
+      if (old && old.cid === cid) {
+        // a repeated offer: our answer was lost on the way, send it again
+        if (old.answerMsg) this.signal(old.answerMsg);
+        return;
+      }
+      if (old) this.drop(from);
       const rec = this.makePeer(from);
+      rec.cid = cid;
       rec.pc.ondatachannel = (e) => this.bind(rec, e.channel);
       rec.ready = (conn) => this._onConn?.(conn);
       await rec.pc.setRemoteDescription(m.payload.sdp);
       for (const c of rec.pending.splice(0)) await rec.pc.addIceCandidate(c).catch(() => {});
-      const answer = await rec.pc.createAnswer();
-      await rec.pc.setLocalDescription(answer);
-      this.signal({ type: "ANSWER", dst: from, payload: { sdp: rec.pc.localDescription, type: "data", connectionId: "dw" } });
+      await rec.pc.setLocalDescription(await rec.pc.createAnswer());
+      await this.gather(rec.pc);
+      const d = rec.pc.localDescription;
+      rec.answerMsg = { type: "ANSWER", dst: from, payload: { sdp: { type: d.type, sdp: d.sdp }, type: "data", connectionId: cid } };
+      this.signal(rec.answerMsg);
     } else if (m.type === "ANSWER") {
       const rec = this.peers.get(from);
-      if (!rec) return;
+      if (!rec || rec.answered) return;
       rec.answered = true;
       await rec.pc.setRemoteDescription(m.payload.sdp);
       for (const c of rec.pending.splice(0)) await rec.pc.addIceCandidate(c).catch(() => {});
@@ -211,14 +258,17 @@ export class PeerLink {
       if (rec.pc.remoteDescription) await rec.pc.addIceCandidate(m.payload.candidate).catch(() => {});
       else rec.pending.push(m.payload.candidate);
     } else if (m.type === "EXPIRE") {
-      // our OFFER could not be delivered: the room's host is not online
-      this.peers.get(from)?.fail?.("ROOM_NOT_FOUND");
+      // our OFFER could not be delivered: the room's host is not online (wait for a second report —
+      // a single one can be a stray copy of a re-sent offer)
+      const rec = this.peers.get(from);
+      if (rec && ++rec.expired >= 2) rec.fail?.("ROOM_NOT_FOUND");
     } else if (m.type === "LEAVE") this.drop(from);
   }
   drop(peerId) {
     const rec = this.peers.get(peerId);
     if (!rec) return;
     this.peers.delete(peerId);
+    clearInterval(rec.retry);
     try {
       rec.pc.close();
     } catch {}
