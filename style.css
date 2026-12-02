@@ -1226,3 +1226,104 @@ a {
 .select-row label:has(#difficulty) select {
   min-width: 110px;
 }
+
+/* v3.0 · squad stance command button */
+#command {
+  position: absolute;
+  right: 20px;
+  bottom: 160px;
+  z-index: 3;
+  touch-action: none;
+  font-size: 10px;
+  background: #1b3028ed;
+  border-color: #8de6ff88;
+  color: #c6f6ff;
+}
+#command[hidden] {
+  display: none;
+}
+@media (max-width: 520px) {
+  #command {
+    right: 12px;
+    bottom: 196px;
+    font-size: 9px;
+  }
+}
+
+/* v3.0 · kennel, assignment and shield pips */
+.shop-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+.kennel {
+  max-width: 860px;
+}
+.kennel-grid,
+.assign-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  max-height: 56vh;
+  overflow: auto;
+}
+.pet-card,
+.assign-card {
+  border: 1px solid var(--line);
+  background: #0d1915;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  text-align: left;
+}
+.pet-card.deployed,
+.assign-card.best {
+  border-color: var(--mint);
+  box-shadow: 0 0 0 1px #9dd39b55 inset;
+}
+.pet-card.locked b {
+  color: #7d8a7f;
+}
+.pet-card canvas,
+.assign-card canvas {
+  align-self: center;
+  image-rendering: pixelated;
+  width: 144px;
+  height: auto;
+}
+.assign-card canvas {
+  width: 96px;
+}
+.pet-card small,
+.assign-card small {
+  color: var(--muted);
+}
+.pet-card .trait {
+  color: var(--mint);
+}
+.pet-actions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+.pet-actions button {
+  font-size: 10px;
+  padding: 6px 8px;
+}
+.assign {
+  max-width: 760px;
+}
+#loadout span i {
+  font-style: normal;
+  color: #8de6e0;
+}
+#gear-slots .slot.shield-pips {
+  width: auto;
+  padding: 0 4px;
+  letter-spacing: 1px;
+  color: #8de6ff;
+  border-color: #8de6ff88;
+}

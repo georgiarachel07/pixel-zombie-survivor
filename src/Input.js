@@ -19,6 +19,7 @@ export class Input {
       if (k === " " && !e.repeat) this.dash = true;
       if (k === "e" && !e.repeat) this.skill = true;
       if (k === "f" && !e.repeat) this.interact = true;
+      if (k === "q" && !e.repeat) game.cycleStance?.();
       if (k === "escape" && !e.repeat) game.togglePause();
     });
     window.addEventListener("keyup", (e) =>
@@ -73,6 +74,10 @@ export class Input {
         e.preventDefault();
         this.interact = true;
       });
+    document.querySelector("#command")?.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      game.cycleStance?.();
+    });
     document.querySelector("#dash").addEventListener("pointerdown", (e) => {
       e.preventDefault();
       this.dash = true;

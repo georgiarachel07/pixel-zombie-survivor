@@ -1,21 +1,24 @@
-import { Player } from "./Player.js?v=2.4.0";
-import { EnemyManager } from "./EnemyManager.js?v=2.4.0";
-import { WeaponSystem } from "./WeaponSystem.js?v=2.4.0";
-import { PickupManager } from "./PickupManager.js?v=2.4.0";
-import { FXManager } from "./FXManager.js?v=2.4.0";
-import { World } from "./World.js?v=2.4.0";
-import { Save } from "./Save.js?v=2.4.0";
-import { UI } from "./UI.js?v=2.4.0";
-import { AudioManager } from "./Audio.js?v=2.4.0";
-import { Input } from "./Input.js?v=2.4.0";
-import { ClassSkills } from "./ClassSkills.js?v=2.4.0";
-import { BossDirector } from "./BossDirector.js?v=2.4.0";
-import { drawHero, drawSprite } from "./Sprites.js?v=2.4.0";
-import { HEROES, MODES, PORTAL_ROUTE, DIFFICULTY } from "./data.js?v=2.4.0";
-import { AmbientManager } from "./AmbientManager.js?v=2.4.0";
-import { Multiplayer } from "./Multiplayer.js?v=2.4.0";
-import { Weather } from "./Weather.js?v=2.4.0";
-import { prewarm, PREWARM_KEYS } from "./FXManager.js?v=2.4.0";
+import { Player } from "./Player.js?v=3.0.0";
+import { EnemyManager } from "./EnemyManager.js?v=3.0.0";
+import { WeaponSystem } from "./WeaponSystem.js?v=3.0.0";
+import { PickupManager } from "./PickupManager.js?v=3.0.0";
+import { FXManager } from "./FXManager.js?v=3.0.0";
+import { World } from "./World.js?v=3.0.0";
+import { Save } from "./Save.js?v=3.0.0";
+import { UI } from "./UI.js?v=3.0.0";
+import { AudioManager } from "./Audio.js?v=3.0.0";
+import { Input } from "./Input.js?v=3.0.0";
+import { ClassSkills } from "./ClassSkills.js?v=3.0.0";
+import { BossDirector } from "./BossDirector.js?v=3.0.0";
+import { drawHero, drawSprite } from "./Sprites.js?v=3.0.0";
+import { HEROES, MODES, PORTAL_ROUTE, DIFFICULTY } from "./data.js?v=3.0.0";
+import { AmbientManager } from "./AmbientManager.js?v=3.0.0";
+import { Multiplayer } from "./Multiplayer.js?v=3.0.0";
+import { Weather } from "./Weather.js?v=3.0.0";
+import { PetManager } from "./PetManager.js?v=3.0.0";
+import { RobotManager } from "./RobotManager.js?v=3.0.0";
+import { STANCES } from "./data.js?v=3.0.0";
+import { prewarm, PREWARM_KEYS } from "./FXManager.js?v=3.0.0";
 
 export class Game {
   constructor() {
@@ -93,6 +96,10 @@ export class Game {
     this.fx.settings = this.save.data.settings;
     this.enemies = new EnemyManager(this);
     this.pickups = new PickupManager(this);
+    // v3.0 squad: the Assistant Robot and your Kennel pets deploy first so every weapon has a wielder.
+    this.stance = this.stance || "guard";
+    this.robots = new RobotManager(this);
+    this.pets = new PetManager(this);
     this.weapons = new WeaponSystem(this);
     if (hero.id === "paladin") this.weapons.add("holy");
     this.skills = new ClassSkills(this);
@@ -109,7 +116,7 @@ export class Game {
     this.state = "playing";
     this.input.clear();
     this.ui.begin();
-    this.toast("WASD MOVE · SPACE DASH · E CLASS SKILL · F ACTIVATE PORTAL", 5);
+    this.toast("WASD MOVE · SPACE DASH · E COMMAND SKILL · Q SQUAD STANCE · F PORTAL", 5);
     try {
       await this.audio.unlock();
     } catch {
@@ -139,6 +146,15 @@ export class Game {
     this.fx.emit("holy", this.player.x, this.player.y, 0, 0, true);
     this.fx.shake = 3;
     this.audio.effect("portal");
+  }
+  /** Q: tactical command. GUARD keeps the squad tight; HUNT sends companions after nearby zombies. */
+  cycleStance() {
+    if (this.state !== "playing") return;
+    this.stance = this.stance === "guard" ? "hunt" : "guard";
+    const st = STANCES[this.stance];
+    this.toast(`COMMAND · ${st.name} · ${st.desc.toUpperCase()}`, 2);
+    this.fx.ring(this.player.x, this.player.y, st.leash, this.stance === "hunt" ? "#ffb05e" : "#8de6ff", 0.6);
+    this.audio.effect("coin");
   }
   togglePause() {
     if (this.state === "playing") {
@@ -176,6 +192,8 @@ export class Game {
     this.director.update();
     this.world.update(dt, this);
     if (this.state !== "playing") return;
+    this.robots.update(dt);
+    this.pets.update(dt);
     this.skills.update(dt);
     this.enemies.update(dt);
     if (this.state !== "playing") return;
@@ -267,6 +285,7 @@ export class Game {
       this.fx.drawPlayed(ctx, cx, cy, true);
       this.enemies.draw(ctx, cx, cy, this.ambientTime, w, h);
       this.multiplayer.draw(ctx, cx, cy, this.time, drawHero, HEROES);
+      this.pets.draw(ctx, cx, cy, this.time);
       if (this.weapons.weapons.some((x) => x.id === "holy")) {
         ctx.strokeStyle = "#e4d89766";
         ctx.lineWidth = 1;
@@ -299,6 +318,7 @@ export class Game {
         p.invulnerable > 0.1 && ((this.time * 12) | 0) % 2 === 0,
       );
       this.weapons.draw(ctx, cx, cy, this.time);
+      this.robots.draw(ctx, cx, cy, this.time);
       this.skills.draw(ctx, cx, cy, this.time);
       this.ambient.draw(ctx, cx, cy, this.ambientTime, w, h);
       this.fx.draw(ctx, cx, cy);
@@ -377,6 +397,8 @@ Object.defineProperty(window, "deadwoodDiagnostics", {
     gear: game.player ? { ...game.player.gear } : null,
     buffs: game.player ? { ...game.player.buffs } : null,
     critters: game.ambient?.count || 0,
+    squad: game.pets ? game.pets.all().map((c) => ({ id: c.id, mounts: game.weapons.mountsOf(c).map((w) => w.id) })) : [],
+    stance: game.stance,
     weather: game.weather ? { kind: game.weather.kind, intensity: +game.weather.intensity.toFixed(2) } : null,
     coop: game.multiplayer?.statusLabel(),
     weapons:

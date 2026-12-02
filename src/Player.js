@@ -1,4 +1,4 @@
-import { GEAR, POTIONS } from "./data.js?v=2.4.0";
+import { GEAR, POTIONS } from "./data.js?v=3.0.0";
 export class Player {
   constructor(hero, meta) {
     this.hero = hero;
@@ -83,7 +83,7 @@ export class Player {
   }
   get magnet() {
     return (
-      (this.baseMagnet + (this.passives.magnet || 0) * 55 + this.gearStat("magnet")) *
+      (this.baseMagnet + (this.passives.magnet || 0) * 55 + this.gearStat("magnet") + (this.petMagnet || 0)) *
       (this.buff("magnet") ? POTIONS.magnet.magnet : 1)
     );
   }
@@ -158,6 +158,11 @@ export class Player {
   }
   hurt(amount, game) {
     if (this.invulnerable > 0 || this.immunity > 0) return;
+    // v3.0 Aegis Shield: a stored charge absorbs the hit outright.
+    if (game.weapons?.absorbHit?.()) {
+      this.invulnerable = 0.35;
+      return;
+    }
     if (
       Math.random() <
       Math.min(0.7, (this.hero.dodge || 0) + (this.passives.boots || 0) * 0.03)

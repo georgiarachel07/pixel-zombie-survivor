@@ -13,10 +13,11 @@ export const HEROES = [
     id: "warrior",
     name: "Warrior",
     color: "#cf8c68",
-    weapon: "slash",
+    weapon: "shield",
+    companion: "tortoise",
     hp: 165,
     speed: 100,
-    desc: "Heavy melee slashes and a formidable health pool.",
+    desc: "A formidable health pool. Deploys with an Iron Tortoise projecting the Aegis Shield.",
   },
   {
     id: "archer",
@@ -102,19 +103,16 @@ export const WEAPONS = {
     passive: "cooldown",
     evolved: "Last Transmission",
   },
-  slash: {
-    name: "Greatsword",
-    desc: "Directional sweeping cleave with heavy knockback.",
-    cool: 1,
-    damage: 34,
-    radius: 76,
-    color: "#e4d0ba",
+  shield: {
+    name: "Aegis Shield",
+    desc: "Orbiting shield plates block projectiles, absorb hits and knock zombies back.",
+    cool: 4.5,
+    damage: 14,
+    radius: 30,
+    color: "#8de6ff",
     passive: "armor",
-    evolved: "Reaper’s Harvest",
-    melee: "arc",
-    width: 1.9,
-    duration: 0.42,
-    knock: 140,
+    evolved: "Bulwark Aegis",
+    shield: true,
   },
   bow: {
     name: "Longbow",
@@ -437,6 +435,8 @@ export const POTIONS = {
   iron: { name: "Iron Skin", desc: "+40% damage reduction for 10s.", time: 10, reduce: 0.4, color: "#8ea2bd", weight: 14 },
   magnet: { name: "Lodestone Brew", desc: "Pull every gem in range ×4 for 8s.", time: 8, magnet: 4, color: "#4596e0", weight: 14 },
   rage: { name: "Berserker Brew", desc: "+40% damage for 10s.", time: 10, damage: 0.4, color: "#e07a45", weight: 10, rare: true },
+  overdrive: { name: "Overdrive Oil", desc: "Pets and robots attack 50% faster for 10s.", time: 10, color: "#e0c045", weight: 12 },
+  recharge: { name: "Capacitor Cell", desc: "Refill all shield charges; recharge ×3 for 10s.", time: 10, color: "#45c6e0", weight: 10 },
 };
 export const GEAR = {
   armor: {
@@ -574,4 +574,67 @@ export const JOURNAL = {
   george: { name: "George A. Romero", kind: "Boss", desc: "Swings a stage spotlight and enrages when struck. Drops the Wunderwaffe.", tip: "Watch the spotlight rise and leave the circle." },
   bomber: { name: "Megaton Bomber", kind: "Boss half", desc: "The left half of Megaton, still radioactive.", tip: "Defeat both halves for the reward chest." },
   blaster: { name: "Megaton Blaster", kind: "Boss half", desc: "The right half of Megaton, firing toxic bursts.", tip: "Defeat both halves for the reward chest." },
+};
+
+// v3.0 companions. Every weapon and skill is mounted on a companion; the survivor never attacks directly.
+// Weapon families decide which companion suits a mount (affinity) and how the mount is drawn.
+export const WEAPON_FAMILY = {
+  rifle: "gun", bow: "gun", bolt: "gun", shuriken: "gun", knife: "gun", robotGun: "gun",
+  daggers: "melee", sword: "melee", pitchfork: "melee", chainsaw: "melee", robotSword: "melee",
+  fireball: "magic", holy: "magic", thunder: "magic", tornado: "magic", necro: "magic", wunder: "magic", robot: "magic",
+  shield: "shield",
+};
+export const PETS = {
+  hound: {
+    name: "Scrap Hound",
+    cost: 0,
+    trait: "melee",
+    traitDesc: "Mounted melee weapons attack 15% faster (+3% per level).",
+    desc: "A loyal junkyard hound with a welded harness. Lunges at anything that gets close.",
+    affinity: ["melee"],
+    speed: 150,
+  },
+  cat: {
+    name: "Rift Cat",
+    cost: 250,
+    trait: "crit",
+    traitDesc: "Mounted guns gain +1 pierce and +8% crit chance (+2% per level).",
+    desc: "Slipped through a rift and never left. Blinks short distances to keep a clean line of fire.",
+    affinity: ["gun"],
+    speed: 160,
+  },
+  tortoise: {
+    name: "Iron Tortoise",
+    cost: 300,
+    trait: "shield",
+    traitDesc: "Aegis Shield gains +1 charge and 20% radius (+5% per level).",
+    desc: "A plated war-tortoise carrying a shield projector on its shell. Slow, unshakeable.",
+    affinity: ["shield", "melee"],
+    speed: 95,
+  },
+  crow: {
+    name: "Ember Crow",
+    cost: 350,
+    trait: "burn",
+    traitDesc: "Hits from mounted weapons ignite zombies (burn grows with level).",
+    desc: "A smouldering crow that circles overhead, carrying sparks from the volcanic sector.",
+    affinity: ["magic", "gun"],
+    speed: 170,
+    flying: true,
+  },
+  golem: {
+    name: "Mini Golem",
+    cost: 450,
+    trait: "area",
+    traitDesc: "Mounted area weapons +20% radius and knockback; +30 pickup range (+5% per level).",
+    desc: "A knee-high stone guardian with a glowing core. Shoves the horde away from you.",
+    affinity: ["magic", "melee"],
+    speed: 110,
+  },
+};
+export const PET_SLOT_COST = 400;
+export const PET_UPGRADE_BASE = 120;
+export const STANCES = {
+  guard: { name: "GUARD", leash: 70, chase: 90, desc: "Companions stay tight and protect you." },
+  hunt: { name: "HUNT", leash: 150, chase: 220, desc: "Companions range out and hunt nearby zombies." },
 };

@@ -1,7 +1,8 @@
-import { WEAPONS, PASSIVES } from "./data.js?v=2.4.0";
-import { inArc, inThrust } from "./Combat.js?v=2.4.0";
-import { drawHeldWeapon, drawRobot, drawChainsaw } from "./WeaponVisuals.js?v=2.4.0";
-import { SLASH_FACING } from "./FXManager.js?v=2.4.0";
+import { WEAPONS, PASSIVES, WEAPON_FAMILY } from "./data.js?v=3.0.0";
+import { inArc, inThrust } from "./Combat.js?v=3.0.0";
+import { drawHeldWeapon, drawRobot, drawChainsaw, drawBuckler } from "./WeaponVisuals.js?v=3.0.0";
+import { SLASH_FACING } from "./FXManager.js?v=3.0.0";
+const d_shield = (w) => w.id === "shield";
 export class WeaponSystem {
   constructor(game) {
     this.game = game;
@@ -20,6 +21,8 @@ export class WeaponSystem {
     this.orbHeal = 0;
     this.stolen = null;
     this.robots = {};
+    // v3.0 Aegis Shield state (charges absorb hits; plates orbit the survivor and block projectiles).
+    this.shield = { charges: 0, max: 0, recharge: 0, flash: 0, plates: 0, radius: 0 };
     this.add(game.player.hero.weapon);
   }
   add(id) {
@@ -29,14 +32,19 @@ export class WeaponSystem {
       return;
     }
     if (id === "wunder" && this.weapons.length >= 6) this.weapons.pop();
-    if (this.weapons.length < 6)
-      this.weapons.push({
-        id,
-        level: 1,
-        cool: 0,
-        evolved: false,
-        disabled: false,
-      });
+    if (this.weapons.length < 6) {
+      const w = { id, level: 1, cool: 0, evolved: false, disabled: false, mount: null };
+      this.weapons.push(w);
+      this.game.pets?.autoAssign(w);
+      return w;
+    }
+  }
+  /** The companion that wields a weapon (falls back to the survivor only when no squad exists, e.g. tests). */
+  ownerOf(w) {
+    return this.game.pets?.ownerOf(w) || this.game.player;
+  }
+  mountsOf(c) {
+    return this.weapons.filter((w) => w.mount === c.id && !w.disabled);
   }
   get primary() {
     return this.weapons[0];
@@ -149,10 +157,11 @@ export class WeaponSystem {
     else this.game.runGold += 25;
   }
 
-  damageValue(base, level = 1, evolved = false) {
-    const p = this.game.player;
+  damageValue(base, level = 1, evolved = false, owner = null) {
+    const p = this.game.player,
+      trait = owner ? this.game.pets?.traitOf(owner) : null;
     let d = base * (1 + (level - 1) * 0.3) * (evolved ? 2.4 : 1) * p.damage;
-    if (Math.random() < p.critChance) d *= p.critMultiplier;
+    if (Math.random() < p.critChance + (trait?.crit || 0)) d *= p.critMultiplier;
     return d;
   }
   onKill() {
@@ -160,9 +169,9 @@ export class WeaponSystem {
     if (Math.random() < (p.passives.lifesteal || 0) * 0.08)
       p.hp = Math.min(p.maxHp, p.hp + 1);
   }
-  target(highHP = false) {
+  target(highHP = false, from = null) {
     const g = this.game,
-      p = g.player;
+      p = from || g.player;
     if (!highHP) return g.enemies.hash.nearest(p.x, p.y, 600);
     const candidates = [];
     for (let e of g.enemies.pool) {
@@ -209,8 +218,8 @@ export class WeaponSystem {
       reach,
       width: d.width || 0.65,
       damage,
-      bleed: d.bleed || 0,
-      knock: d.knock || 70,
+      bleed: (d.bleed || 0) + (this.game.pets?.traitOf(owner)?.burn || 0),
+      knock: (d.knock || 70) * (this.game.pets?.traitOf(owner)?.knock || 1),
       color: d.color,
       hitCount: 0,
       id: w.id,
@@ -272,39 +281,48 @@ export class WeaponSystem {
     if (near) p.aimAngle = Math.atan2(near.y - p.y, near.x - p.x);
     for (let l of this.lasers) l.life = Math.max(0, l.life - dt);
     this.updateRobots(dt);
+    this.updateShield(dt);
     for (let w of this.weapons) {
       if (w.disabled) continue;
       w.cool -= dt;
       if (w.cool > 0) continue;
+      if (d_shield(w)) continue; // the Aegis Shield is passive: handled by updateShield
+      // v3.0: every weapon fires from the companion that wields it, never from the survivor's body.
+      const o = this.ownerOf(w),
+        trait = o === p ? null : g.pets?.traitOf(o),
+        fam = WEAPON_FAMILY[w.id];
       const d = WEAPONS[w.id],
-        target = w.id === "thunder" ? this.target(true) : this.target();
+        target = w.id === "thunder" ? this.target(true, o) : this.target(false, o);
       if (!target && w.id !== "holy" && w.id !== "necro") continue;
       if (
         d.melee &&
         target &&
-        Math.hypot(target.x - p.x, target.y - p.y) > d.radius * 1.5
+        Math.hypot(target.x - o.x, target.y - o.y) > d.radius * 1.5
       )
         continue;
       w.cool =
         (d.cool *
           (p.hero.rate || 1) *
-          Math.max(0.35, 1 - (this.passives.cooldown || 0) * 0.08)) /
+          Math.max(0.35, 1 - (this.passives.cooldown || 0) * 0.08) *
+          (fam === "melee" && trait?.cooldown ? trait.cooldown : 1)) /
         (1 + (w.level - 1) * 0.09) /
-        (p.fireBuff > 0 ? 1.8 : 1);
-      let damage = this.damageValue(d.damage, w.level, w.evolved),
+        (p.fireBuff > 0 ? 1.8 : 1) /
+        (p.buff?.("overdrive") ? 1.5 : 1);
+      if (o !== p) o.fired = 0.18;
+      let damage = this.damageValue(d.damage, w.level, w.evolved, o === p ? null : o),
         radius =
-          (d.radius || 0) * (1 + (w.level - 1) * 0.1) * (w.evolved ? 1.4 : 1),
+          (d.radius || 0) * (1 + (w.level - 1) * 0.1) * (w.evolved ? 1.4 : 1) * (fam === "magic" && trait?.area ? trait.area : 1),
         angle = target
-          ? Math.atan2(target.y - p.y, target.x - p.x)
+          ? Math.atan2(target.y - o.y, target.x - o.x)
           : p.aimAngle;
       if (w === this.primary) g.skills?.mirrorAttack(w, angle, damage, radius);
       if (d.melee) {
-        this.beginMelee(w, angle, damage, radius);
+        this.beginMelee(w, angle, damage, radius, o);
         g.audio.effect("slash");
       } else if (w.id === "holy") {
-        this.area(p.x, p.y, radius, damage);
-        g.fx.ring(p.x, p.y, radius, d.color, 0.5);
-        if (Math.random() < 0.12) g.fx.emit("holy", p.x, p.y);
+        this.area(o.x, o.y, radius, damage, { knock: trait?.knock ? 60 : 0 });
+        g.fx.ring(o.x, o.y, radius, d.color, 0.5);
+        if (Math.random() < 0.12) g.fx.emit("holy", o.x, o.y);
       } else if (w.id === "thunder" || w.id === "wunder") {
         this.area(target.x, target.y, radius, damage);
         g.fx.emit("lightning", target.x, target.y);
@@ -320,8 +338,8 @@ export class WeaponSystem {
         let n = 1 + Math.floor(w.level / 2) + (w.evolved ? 1 : 0);
         for (let i = 0; i < n; i++) {
           let a = g.time * 2 + (i * Math.PI * 2) / n,
-            x = p.x + Math.cos(a) * 34,
-            y = p.y + Math.sin(a) * 34,
+            x = o.x + Math.cos(a) * 34,
+            y = o.y + Math.sin(a) * 34,
             t = g.enemies.hash.nearest(x, y, 500);
           if (t) {
             g.enemies.hit(t, damage);
@@ -336,23 +354,16 @@ export class WeaponSystem {
       } else if (w.id === "necro") {
         /* Orbiting souls are resolved below at fixed contact intervals. */
       } else {
-        if (w === this.primary)
-          p.weaponAnimation = {
-            id: w.id,
-            angle,
-            age: 0,
-            duration: w.id === "bow" ? 0.4 : 0.22,
-            kind: "ranged",
-          };
         let n = w.evolved ? 3 : w.level >= 4 ? 2 : 1;
         for (let i = 0; i < n; i++)
           this.shoot(
             w,
-            p.x,
-            p.y,
+            o.x,
+            o.y - 6,
             angle + (i - (n - 1) / 2) * 0.13,
             damage,
             radius,
+            { pierce: trait?.pierce ? WEAPONS[w.id].pierce + (w.evolved ? 4 : 0) + trait.pierce : 0, burn: trait?.burn || 0 },
           );
         g.audio.effect(w.id === "fireball" ? "fire" : "shot");
       }
@@ -360,11 +371,12 @@ export class WeaponSystem {
     this.updateMelee(dt);
     const orb = this.weapons.find((w) => w.id === "necro" && !w.disabled);
     if (orb) {
+      const oo = this.ownerOf(orb);
       let count = 2 + Math.floor(orb.level / 2) + (orb.evolved ? 2 : 0);
       for (let i = 0; i < count; i++) {
         let a = g.time * 2.2 + (i * Math.PI * 2) / count,
-          x = p.x + Math.cos(a) * 52,
-          y = p.y + Math.sin(a) * 52;
+          x = oo.x + Math.cos(a) * 40,
+          y = oo.y + Math.sin(a) * 40;
         g.enemies.hash.query(x, y, 30, (e) => {
           if (
             (e.orbUntil || 0) > g.time ||
@@ -378,7 +390,7 @@ export class WeaponSystem {
           ) {
             p.hp = Math.min(p.maxHp, p.hp + 1);
             this.orbHeal = 0.3;
-            this.laser(x, y, p.x, p.y, "#c5a0ef");
+            this.laser(x, y, oo.x, oo.y, "#c5a0ef");
           }
         });
       }
@@ -441,6 +453,7 @@ export class WeaponSystem {
           ignoreArmor: b.ballista,
           knock: b.ballista ? 140 : 0,
           angle: Math.atan2(b.vy, b.vx),
+          bleed: b.burn || 0,
         });
         if (b.id === "fireball") {
           this.explode(b);
@@ -611,6 +624,92 @@ export class WeaponSystem {
       gap: 0,
     };
   }
+  /** v3.0 Aegis Shield: charges recharge over time; plates orbit the survivor. */
+  updateShield(dt) {
+    const g = this.game,
+      w = this.weapons.find((x) => x.id === "shield" && !x.disabled),
+      S = this.shield;
+    S.flash = Math.max(0, S.flash - dt);
+    if (!w) {
+      S.max = S.charges = S.plates = 0;
+      return;
+    }
+    const trait = g.pets?.traitOf(this.ownerOf(w));
+    S.level = w.level;
+    S.evolved = w.evolved;
+    S.max = 1 + Math.floor(w.level / 2) + (w.evolved ? 2 : 0) + (trait?.charges || 0);
+    S.plates = 2 + Math.floor(w.level / 2) + (w.evolved ? 2 : 0);
+    S.radius = (26 + w.level * 3) * (trait?.radius || 1) * (w.evolved ? 1.2 : 1);
+    S.reflect = w.level >= 3 || w.evolved ? this.damageValue(WEAPONS.shield.damage, w.level, w.evolved) : 0;
+    const rate = (WEAPONS.shield.cool * Math.max(0.35, 1 - (this.passives.cooldown || 0) * 0.08)) / (1 + (w.level - 1) * 0.12);
+    if (S.charges < S.max) {
+      S.recharge += dt * (g.player.buff?.("recharge") ? 3 : 1);
+      if (S.recharge >= rate) {
+        S.recharge = 0;
+        S.charges++;
+        g.fx.ring?.(g.player.x, g.player.y, S.radius, "#8de6ff", 0.4);
+      }
+    } else S.recharge = 0;
+    if (S.charges > S.max) S.charges = S.max;
+  }
+  plateAt(i, time) {
+    const p = this.game.player,
+      S = this.shield,
+      a = time * 2.4 + (i * Math.PI * 2) / Math.max(1, S.plates);
+    return { x: p.x + Math.cos(a) * S.radius, y: p.y + Math.sin(a) * S.radius * 0.7 - 6, a };
+  }
+  /** Called by EnemyManager for each hostile projectile; plates destroy (and at Lv3+ reflect) it. */
+  blockProjectile(q) {
+    const S = this.shield,
+      g = this.game;
+    if (!S.plates) return false;
+    for (let i = 0; i < S.plates; i++) {
+      const pl = this.plateAt(i, g.time);
+      if (Math.hypot(q.x - pl.x, q.y - pl.y) < 9 + q.r) {
+        S.flash = 0.15;
+        g.fx.play?.("shield-block", pl.x, pl.y + 6, { angle: Math.atan2(q.vy, q.vx) + Math.PI, scale: 0.6 });
+        if (S.reflect) {
+          const t = g.enemies.hash.nearest(pl.x, pl.y, 260);
+          if (t) {
+            g.enemies.hit(t, S.reflect);
+            this.laser(pl.x, pl.y, t.x, t.y, "#8de6ff");
+          }
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+  /** Called by Player.hurt; spends a charge to absorb the hit and shove nearby zombies away. */
+  absorbHit() {
+    const S = this.shield,
+      g = this.game,
+      p = g.player;
+    if (S.charges < 1) return false;
+    S.charges--;
+    S.flash = 0.25;
+    this.area(p.x, p.y, S.radius + 26, WEAPONS.shield.damage * (1 + (S.level - 1) * 0.3), { knock: 260 });
+    g.fx.play?.("shield-block", p.x, p.y + 4, { priority: true, scale: 0.8 });
+    g.fx.ring?.(p.x, p.y, S.radius + 20, "#c6f6ff", 0.5);
+    g.audio.effect("chest");
+    return true;
+  }
+  drawShield(ctx, cx, cy, time) {
+    const S = this.shield,
+      p = this.game.player;
+    if (!S.plates) return;
+    if (S.charges >= S.max && S.max > 0) {
+      const b = this.game.fx?.domeFrame?.();
+      if (b) this.game.fx.drawDome(ctx, p.x - cx, p.y - cy + 6, S.radius / 34, time);
+    }
+    const lit = S.charges > 0;
+    for (let i = 0; i < S.plates; i++) {
+      const pl = this.plateAt(i, time);
+      ctx.globalAlpha = lit ? 1 : 0.45;
+      drawBuckler(ctx, pl.x - cx, pl.y - cy, S.evolved, S.flash);
+    }
+    ctx.globalAlpha = 1;
+  }
   shoot(w, x, y, angle, damage, radius = 0, options = {}) {
     let b = this.projectiles.find((b) => !b.active);
     if (!b) return;
@@ -629,6 +728,7 @@ export class WeaponSystem {
         (w.id === "tornado" ? radius : w.id === "fireball" ? 6 : 3),
       explosionRadius: radius,
       pierce: options.pierce || d.pierce + (w.evolved ? 4 : 0),
+      burn: options.burn || 0,
       life: options.life || (w.id === "tornado" ? 5 : 2.2),
       color: d.color,
       hitCount: 0,
@@ -671,7 +771,9 @@ export class WeaponSystem {
         );
       }
       // Pixel models for level-up melee skills, not merely hitbox shadows.
-      if (a.id === "knife") {
+      if (a.owner !== p) {
+        /* Companion-held melee is drawn on the companion's mount. */
+      } else if (a.id === "knife") {
         const reach = a.reach * Math.sin(Math.PI * Math.min(.95, t + .15));
         ctx.fillStyle = "#5d485f"; ctx.fillRect(5, -3, 9, 6);
         ctx.fillStyle = "#dfe7ed"; ctx.fillRect(14, -3, reach, 6);
@@ -688,9 +790,6 @@ export class WeaponSystem {
         if (Math.cos(a.angle) < 0) ctx.scale(1, -1);
         ctx.translate(6, 0);
         drawChainsaw(ctx, reach - 12, time, a.hitCount > 0 || t < 0.6);
-      } else if (a.id === "slash") {
-        const sweep = -a.width / 2 + a.width * t;
-        ctx.save(); ctx.rotate(sweep); ctx.fillStyle = "#63747e"; ctx.fillRect(5, -5, a.reach, 10); ctx.fillStyle = "#dce9e6"; ctx.fillRect(12, -3, a.reach - 9, 6); ctx.fillStyle = "#ffffff"; ctx.fillRect(18, -2, a.reach - 24, 2); ctx.restore();
       }
       ctx.restore();
     }
@@ -742,11 +841,12 @@ export class WeaponSystem {
       }
     const robot = this.weapons.find((w) => w.id === "robot" && !w.disabled);
     if (robot) {
+      const ro = this.ownerOf(robot);
       let n = 1 + Math.floor(robot.level / 2) + (robot.evolved ? 1 : 0);
       for (let i = 0; i < n; i++) {
         let a = time * 2 + (i * Math.PI * 2) / n,
-          x = p.x - cx + Math.cos(a) * 34,
-          y = p.y - cy + Math.sin(a) * 34;
+          x = ro.x - cx + Math.cos(a) * 34,
+          y = ro.y - cy + Math.sin(a) * 34;
         ctx.fillStyle = "#869e96";
         ctx.fillRect(x - 6, y - 12, 12, 10);
         ctx.fillStyle = "#a1ffee";
@@ -755,11 +855,12 @@ export class WeaponSystem {
     }
     const orb = this.weapons.find((w) => w.id === "necro" && !w.disabled);
     if (orb) {
+      const oo = this.ownerOf(orb);
       let n = 2 + Math.floor(orb.level / 2) + (orb.evolved ? 2 : 0);
       for (let i = 0; i < n; i++) {
         let a = time * 2.2 + (i * Math.PI * 2) / n,
-          x = p.x - cx + Math.cos(a) * 52,
-          y = p.y - cy + Math.sin(a) * 52;
+          x = oo.x - cx + Math.cos(a) * 40,
+          y = oo.y - cy + Math.sin(a) * 40;
         ctx.fillStyle = "#79639c55";
         ctx.fillRect(x - 7, y - 7, 14, 14);
         ctx.fillStyle = "#b599df";
@@ -773,7 +874,9 @@ export class WeaponSystem {
       if (r && this.weapons.some((x) => WEAPONS[x.id]?.companion === kind && !x.disabled))
         drawRobot(ctx, kind, r, r.x - cx, r.y - cy, time);
     }
-    drawHeldWeapon(ctx, p, p.x - cx, p.y - cy, time, this.primary?.disabled);
+    this.drawShield(ctx, cx, cy, time);
+    // v3.0: the survivor holds no weapon; only a solo harness without a squad (tests/tools) shows one.
+    if (!this.game.pets) drawHeldWeapon(ctx, p, p.x - cx, p.y - cy, time, this.primary?.disabled);
   }
 }
 

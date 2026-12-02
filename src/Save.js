@@ -22,6 +22,8 @@ export class Save {
       // v2.4 additions; older saves load with these defaults, and the save key is unchanged.
       journal: {},
       settings: { ...DEFAULT_SETTINGS },
+      // v3.0 kennel: owned pets (id → level 1–5), the pets brought on a run, and loadout slots.
+      pets: { owned: { hound: 1 }, loadout: ["hound"], slots: 1 },
     };
     try {
       let d = JSON.parse(storage.getItem(KEY));
@@ -38,6 +40,14 @@ export class Save {
         if (d.journal && typeof d.journal === "object")
           for (const [k, v] of Object.entries(d.journal))
             if (/^[a-z]{2,16}$/.test(k)) this.data.journal[k] = Math.max(1, Math.floor(Number(v) || 1));
+        const pets = d.pets || {};
+        if (pets.owned && typeof pets.owned === "object")
+          for (const [k, v] of Object.entries(pets.owned))
+            if (/^[a-z]{2,12}$/.test(k)) this.data.pets.owned[k] = Math.min(5, Math.max(1, Math.floor(Number(v) || 1)));
+        this.data.pets.slots = Math.min(2, Math.max(1, Math.floor(Number(pets.slots) || 1)));
+        if (Array.isArray(pets.loadout))
+          this.data.pets.loadout = pets.loadout.filter((k) => this.data.pets.owned[k]).slice(0, this.data.pets.slots);
+        if (!this.data.pets.loadout.length) this.data.pets.loadout = ["hound"];
         const st = d.settings || {};
         this.data.settings = {
           musicVolume: clamp01(st.musicVolume, 1),
@@ -77,6 +87,48 @@ export class Save {
   setting(key, value) {
     this.data.settings[key] = value;
     this.write();
+  }
+  /** Kennel: buy a pet (level 1). */
+  buyPet(id, cost) {
+    if (this.data.pets.owned[id] || this.data.gold < cost) return false;
+    this.data.gold -= cost;
+    this.data.pets.owned[id] = 1;
+    if (this.data.pets.loadout.length < this.data.pets.slots) this.data.pets.loadout.push(id);
+    this.write();
+    return true;
+  }
+  petUpgradeCost(id, base) {
+    const lv = this.data.pets.owned[id] || 0;
+    return Math.floor(base * lv ** 1.5);
+  }
+  upgradePet(id, base) {
+    const lv = this.data.pets.owned[id];
+    if (!lv || lv >= 5) return false;
+    const cost = this.petUpgradeCost(id, base);
+    if (this.data.gold < cost) return false;
+    this.data.gold -= cost;
+    this.data.pets.owned[id] = lv + 1;
+    this.write();
+    return true;
+  }
+  buyPetSlot(cost) {
+    if (this.data.pets.slots >= 2 || this.data.gold < cost) return false;
+    this.data.gold -= cost;
+    this.data.pets.slots = 2;
+    this.write();
+    return true;
+  }
+  /** Toggle a pet in or out of the run loadout (at least one pet always comes along). */
+  togglePet(id) {
+    const P = this.data.pets;
+    if (!P.owned[id]) return false;
+    const i = P.loadout.indexOf(id);
+    if (i >= 0) {
+      if (P.loadout.length > 1) P.loadout.splice(i, 1);
+    } else if (P.loadout.length < P.slots) P.loadout.push(id);
+    else P.loadout[P.loadout.length - 1] = id;
+    this.write();
+    return true;
   }
   purchase(key, base) {
     let lv = this.data.shop[key];

@@ -1,5 +1,5 @@
-import { GEAR, POTIONS, TIER_COLORS } from "./data.js?v=2.4.0";
-import { baked, drawBakedFrame } from "./FXManager.js?v=2.4.0";
+import { GEAR, POTIONS, TIER_COLORS } from "./data.js?v=3.0.0";
+import { baked, drawBakedFrame } from "./FXManager.js?v=3.0.0";
 // Valuable drops are never evicted when the pool is saturated; XP and gold are recycled instead.
 export const VALUABLE = new Set(["chest", "rewardChest", "gear", "potion", "key"]);
 export class PickupManager {
@@ -83,6 +83,7 @@ export class PickupManager {
     if (q.type === "potion") {
       const def = POTIONS[q.item] || POTIONS.heal,
         healed = p.drink(q.item);
+      if (q.item === "recharge" && g.weapons?.shield) g.weapons.shield.charges = g.weapons.shield.max;
       p.lastLoot = def.name;
       g.fx.play?.("collect", p.x, p.y, { scale: 0.7 });
       if (healed) g.fx.text(p.x, p.y, `+${Math.round(healed)} HP`, "#a6db97");

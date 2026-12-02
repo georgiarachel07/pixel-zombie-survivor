@@ -12,9 +12,13 @@ import {
   TIER_COLORS,
   DIFFICULTY,
   JOURNAL,
-} from "./data.js?v=2.4.0";
-import { drawHero, drawEnemySprite } from "./Sprites.js?v=2.4.0";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=2.4.0";
+  PETS,
+  PET_SLOT_COST,
+  PET_UPGRADE_BASE,
+  WEAPON_FAMILY,
+} from "./data.js?v=3.0.0";
+import { voxelFrame, drawVoxel } from "./VoxelModels.js?v=3.0.0";
+import { drawHero, drawEnemySprite } from "./Sprites.js?v=3.0.0";
 export const clock = (t) =>
   `${Math.floor(Math.max(0, t) / 60)
     .toString()
@@ -77,6 +81,7 @@ export class UI {
     document.querySelector("#dash").hidden = true;
     document.querySelector("#skill").hidden = true;
     document.querySelector("#interact").hidden = true;
+    document.querySelector("#command").hidden = true;
     document.querySelector("#arena").classList.remove("playing", "expanded");
     this.show(
       `<div class="menu"><div class="eyeline">NO RESCUE IS COMING</div><h1>DEADWOOD<br><span>SIGNAL.</span></h1><p class="intro">The last transmission went silent.<br>Now the dead are listening.<br>Build your arsenal. Survive the night.</p><div class="menu-actions"><button class="primary" id="deploy">DEPLOY SURVIVOR →</button><button id="shop">UPGRADE SHOP</button><button id="guide">FIELD GUIDE</button><button id="journal">FIELD JOURNAL · ${Object.keys(g.save.data.journal).filter((k) => JOURNAL[k]).length}/${Object.keys(JOURNAL).length}</button><button id="settings">SETTINGS</button><button id="coop">CO-OP LOBBY${g.multiplayer?.connected ? " · " + g.multiplayer.peers.size + " ONLINE" : ""}</button></div><div class="meta-line">${g.save.data.runs} RUNS &nbsp; / &nbsp; <b>${g.save.data.gold} GOLD</b> &nbsp; / &nbsp; BEST ${g.save.data.bestKills} KILLS</div></div>`,
@@ -179,7 +184,7 @@ export class UI {
         },
       ).join(
         "",
-      )}</div><div class="hero-info"><div><strong>${hero.name}</strong><p>${hero.desc}</p><p class="class-skill-preview"><b>[E] ${CLASS_SKILLS[hero.id].name}</b> · ${CLASS_SKILLS[hero.id].cool}s<br>${CLASS_SKILLS[hero.id].desc}</p></div><small class="muted">${hero.hp} HP<br>${hero.speed} SPEED</small></div><div class="select-row"><label>STAGE<select id="stage">${Object.entries(
+      )}</div><div class="hero-info"><div><strong>${hero.name}</strong><p>${hero.desc}</p><p class="class-skill-preview">Starts with <b>${WEAPONS[hero.weapon].name}</b>, mounted on ${hero.companion ? PETS[hero.companion].name : "your squad"}. Squad: Unit-7 + ${g.save.data.pets.loadout.map((id) => PETS[id].name).join(" + ")}${hero.companion && !g.save.data.pets.loadout.includes(hero.companion) ? " + " + PETS[hero.companion].name + " (loan)" : ""}.</p><p class="class-skill-preview"><b>[E] ${CLASS_SKILLS[hero.id].name}</b> · ${CLASS_SKILLS[hero.id].cool}s<br>${CLASS_SKILLS[hero.id].desc}</p></div><small class="muted">${hero.hp} HP<br>${hero.speed} SPEED</small></div><div class="select-row"><label>STAGE<select id="stage">${Object.entries(
         STAGES,
       )
         .map(
@@ -206,7 +211,7 @@ export class UI {
       const portrait = card.querySelector("canvas").getContext("2d");
       portrait.imageSmoothingEnabled = false;
       drawHero(portrait, h, 27, 46, 0, false, 1, 0);
-      drawHeldWeapon(portrait, { hero: h, aimAngle: -0.25 }, 27, 46, 0);
+      if (h.companion) drawVoxel(portrait, voxelFrame(h.companion, "idle", 0, 1), 54, 58);
       card.onclick = () => {
         this.hero = h.id;
         this.select();
@@ -233,10 +238,12 @@ export class UI {
     this.overlay.querySelector("#start").onclick = () =>
       g.start(this.hero, this.stage, this.mode);
   }
-  shop() {
-    const g = this.game;
+  shop(tab = "upgrades") {
+    const g = this.game,
+      tabs = `<div class="shop-tabs"><button id="tab-upgrades" class="${tab === "upgrades" ? "primary" : ""}">UPGRADES</button><button id="tab-kennel" class="${tab === "kennel" ? "primary" : ""}">PET KENNEL</button></div>`;
+    if (tab === "kennel") return this.kennel(tabs);
     this.show(
-      `<div class="panel"><div class="panel-head"><div><span class="tiny">BETWEEN THE TRANSMISSIONS</span><h2>Upgrade shop</h2></div><button id="back">Back</button></div><p>Permanent upgrades for every survivor. Wallet: <b style="color:var(--amber)">${g.save.data.gold} gold</b></p><div class="shop-grid">${Object.entries(
+      `<div class="panel"><div class="panel-head"><div><span class="tiny">BETWEEN THE TRANSMISSIONS</span><h2>Upgrade shop</h2></div><button id="back">Back</button></div>${tabs}<p>Permanent upgrades for every survivor. Wallet: <b style="color:var(--amber)">${g.save.data.gold} gold</b></p><div class="shop-grid">${Object.entries(
         SHOP,
       )
         .map(([id, s]) => {
@@ -249,11 +256,81 @@ export class UI {
         )}</div><p>Bosses drop gold and chests. Finish a run or use “Extract” to bank your gold. Quick missions award double gold.</p></div>`,
     );
     this.overlay.querySelector("#back").onclick = () => this.menu();
+    this.overlay.querySelector("#tab-kennel").onclick = () => this.shop("kennel");
     for (let b of this.overlay.querySelectorAll("[data-buy]"))
       b.onclick = () => {
         g.save.purchase(b.dataset.buy, SHOP[b.dataset.buy].base);
         this.shop();
         g.audio.effect("coin");
+      };
+  }
+  /** v3.0 Pet Kennel: buy, upgrade and choose which voxel combat pets deploy with you. */
+  kennel(tabs) {
+    const g = this.game,
+      P = g.save.data.pets;
+    this.show(
+      `<div class="panel kennel"><div class="panel-head"><div><span class="tiny">PET KENNEL · ${P.loadout.length}/${P.slots} DEPLOYED</span><h2>Combat companions</h2></div><button id="back">Back</button></div>${tabs}<p>Pets carry and wield the weapons you unlock. Wallet: <b style="color:var(--amber)">${g.save.data.gold} gold</b>${P.slots < 2 ? ` · <button id="buy-slot" ${g.save.data.gold < PET_SLOT_COST ? "disabled" : ""}>Unlock 2nd pet slot · ${PET_SLOT_COST} gold</button>` : ""}</p><div class="kennel-grid">${Object.entries(
+        PETS,
+      )
+        .map(([id, d]) => {
+          const lv = P.owned[id],
+            on = P.loadout.includes(id),
+            up = lv ? g.save.petUpgradeCost(id, PET_UPGRADE_BASE) : 0;
+          return `<div class="pet-card ${on ? "deployed" : ""} ${lv ? "" : "locked"}"><canvas width="96" height="72" data-pet="${id}" aria-hidden="true"></canvas><b>${d.name}${lv ? ` · LV ${lv}/5` : ""}</b><small>${d.desc}</small><small class="trait">${d.traitDesc}</small><div class="pet-actions">${
+            lv
+              ? `<button data-deploy="${id}" class="${on ? "primary" : ""}">${on ? "DEPLOYED ✓" : "DEPLOY"}</button><button data-upgrade="${id}" ${lv >= 5 || g.save.data.gold < up ? "disabled" : ""}>${lv >= 5 ? "MAX" : "Upgrade · " + up}</button>`
+              : `<button data-adopt="${id}" ${g.save.data.gold < d.cost ? "disabled" : ""}>Adopt · ${d.cost} gold</button>`
+          }</div></div>`;
+        })
+        .join("")}</div><p class="muted">Unit-7, your Assistant Robot, always deploys. The Warrior also brings an Iron Tortoise on loan.</p></div>`,
+    );
+    const canvases = [...this.overlay.querySelectorAll("canvas[data-pet]")];
+    for (const c of canvases) c.getContext("2d").imageSmoothingEnabled = false;
+    const t0 = performance.now(),
+      spin = (now) => {
+        if (!canvases[0]?.isConnected) return;
+        const t = (now - t0) / 1000;
+        for (const c of canvases) {
+          const ctx = c.getContext("2d"),
+            id = c.dataset.pet,
+            view = Math.floor(t / 1.4) % 4,
+            fr = voxelFrame(id, view % 2 ? "run" : "idle", (t * (view % 2 ? 10 : 4)) | 0, 3, view >= 2 ? 2 : 0);
+          ctx.clearRect(0, 0, c.width, c.height);
+          ctx.fillStyle = "#06100a66";
+          ctx.beginPath();
+          ctx.ellipse(48, 64, 22, 5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          if (!P.owned[id]) ctx.filter = "brightness(0.35) saturate(0.4)";
+          drawVoxel(ctx, fr, 48, 64 - (PETS[id].flying ? 6 + Math.sin(t * 4) * 2 : 0), view === 1);
+          ctx.filter = "none";
+        }
+        requestAnimationFrame(spin);
+      };
+    requestAnimationFrame(spin);
+    const $ = (q) => this.overlay.querySelector(q);
+    $("#back").onclick = () => this.menu();
+    $("#tab-upgrades").onclick = () => this.shop("upgrades");
+    $("#buy-slot")?.addEventListener("click", () => {
+      if (g.save.buyPetSlot(PET_SLOT_COST)) g.audio.effect("chest");
+      this.shop("kennel");
+    });
+    for (const b of this.overlay.querySelectorAll("[data-adopt]"))
+      b.onclick = () => {
+        if (g.save.buyPet(b.dataset.adopt, PETS[b.dataset.adopt].cost)) {
+          g.audio.effect("chest");
+          g.toast(`${PETS[b.dataset.adopt].name.toUpperCase()} JOINED THE SQUAD`, 2);
+        }
+        this.shop("kennel");
+      };
+    for (const b of this.overlay.querySelectorAll("[data-upgrade]"))
+      b.onclick = () => {
+        if (g.save.upgradePet(b.dataset.upgrade, PET_UPGRADE_BASE)) g.audio.effect("coin");
+        this.shop("kennel");
+      };
+    for (const b of this.overlay.querySelectorAll("[data-deploy]"))
+      b.onclick = () => {
+        g.save.togglePet(b.dataset.deploy);
+        this.shop("kennel");
       };
   }
   guide() {
@@ -264,7 +341,7 @@ export class UI {
         .map((s) => s.name + ": " + s.desc)
         .join(
           "<br>",
-        )}</p><p><b>Loot &amp; gear</b><br>Zombies drop potions (Health Tonic, Grand Elixir, Haste, Iron Skin, Lodestone, Berserker) and Tier 1–3 armor and helmets. Higher tiers grow more common as the night goes on; tanks drop more. Better gear equips automatically, and duplicates are salvaged for gold. Bosses always leave a reward chest (Tier 2–3 gear, rare potions, a key and gold) plus a burst of XP. Equipment and active potions show under your HP bar.</p><p><b>Portals</b><br>Holding a key forms a portal beside you. It glows <b>[F]</b> when you're in range, and an edge arrow points to the nearest portal off-screen. Spending a key opens the rift. Transit follows the route Forest → Dungeon → Graveyard → Volcano → Base → Ruined City.</p><p><b>Bosses &amp; weather</b><br>Every boss attack is telegraphed on the ground (red, or green for toxic): leave the zone or dash through shockwave rings. Rain and storms come and go on outdoor stages and are purely visual; turn weather off in Settings.</p><p><b>Critters</b><br>Bats, birds and butterflies are scenery. Flying skulls and eyeballs flash before they swoop: dodge or dash through them to pop them for XP.</p><p>Carry up to six weapons. Weapons and passives reach level 5. Collect a boss chest with a max-level weapon and its matching passive to evolve it.</p><p><b>Evolution recipes</b><br>${Object.values(
+        )}</p><p><b>Squad &amp; companions</b><br>Your survivor never attacks directly. Unit-7 (your Assistant Robot) and the pets you deploy from the Pet Kennel carry and fire every weapon you unlock. Pick who wields each new weapon at level-up; matching a pet's trait adds a bonus. <b>Q</b> switches stance: GUARD keeps the squad close, HUNT sends them after nearby zombies. Class skills (E) are commands carried out by Unit-7. The Aegis Shield (Warrior's starter) orbits plates that block shots and spends charges to absorb hits.</p><p><b>Loot &amp; gear</b><br>Zombies drop potions (Health Tonic, Grand Elixir, Haste, Iron Skin, Lodestone, Berserker) and Tier 1–3 armor and helmets. Higher tiers grow more common as the night goes on; tanks drop more. Better gear equips automatically, and duplicates are salvaged for gold. Bosses always leave a reward chest (Tier 2–3 gear, rare potions, a key and gold) plus a burst of XP. Equipment and active potions show under your HP bar.</p><p><b>Portals</b><br>Holding a key forms a portal beside you. It glows <b>[F]</b> when you're in range, and an edge arrow points to the nearest portal off-screen. Spending a key opens the rift. Transit follows the route Forest → Dungeon → Graveyard → Volcano → Base → Ruined City.</p><p><b>Bosses &amp; weather</b><br>Every boss attack is telegraphed on the ground (red, or green for toxic): leave the zone or dash through shockwave rings. Rain and storms come and go on outdoor stages and are purely visual; turn weather off in Settings.</p><p><b>Critters</b><br>Bats, birds and butterflies are scenery. Flying skulls and eyeballs flash before they swoop: dodge or dash through them to pop them for XP.</p><p>Carry up to six weapons. Weapons and passives reach level 5. Collect a boss chest with a max-level weapon and its matching passive to evolve it.</p><p><b>Evolution recipes</b><br>${Object.values(
         WEAPONS,
       )
         .filter((w) => w.name !== "Wunderwaffe")
@@ -349,13 +426,49 @@ export class UI {
     this.show(
       `<div class="panel"><span class="tiny">EVOLVE OR BE OVERRUN</span><h2>Level ${g.player.level} · Choose an upgrade</h2><p>The horde is paused. Make it count.</p><div class="choices">${choices.map((c, i) => `<button class="upgrade" data-choice="${i}"><span>${c.type.toUpperCase()}<br>LV ${c.level}</span><strong>${c.name}</strong><small>${c.desc}</small></button>`).join("")}</div></div>`,
     );
+    const resume = () => {
+      this.overlay.innerHTML = "";
+      g.state = "playing";
+      g.input.clear();
+      this.update(true);
+    };
     for (let b of this.overlay.querySelectorAll("[data-choice]"))
       b.onclick = () => {
-        g.weapons.choose(choices[+b.dataset.choice]);
-        this.overlay.innerHTML = "";
-        g.state = "playing";
-        g.input.clear();
-        this.update(true);
+        const c = choices[+b.dataset.choice],
+          isNew = c.type === "weapon" && !g.weapons.weapons.some((w) => w.id === c.id);
+        g.weapons.choose(c);
+        const w = isNew && g.weapons.weapons.find((x) => x.id === c.id);
+        if (w && g.pets && w.mount !== "self") this.assign(w, resume);
+        else resume();
+      };
+  }
+  /** v3.0: choose which companion wields a newly unlocked weapon (best match pre-selected). */
+  assign(w, done) {
+    const g = this.game,
+      squad = g.pets.all(),
+      fam = WEAPON_FAMILY[w.id],
+      best = g.pets.bestFor(w.id, w);
+    this.show(
+      `<div class="panel assign"><span class="tiny">EQUIP THE SQUAD · ${fam.toUpperCase()} MOUNT</span><h2>Who wields the ${WEAPONS[w.id].name}?</h2><p>Your survivor never attacks directly. Mount it on a companion; matching traits add a bonus.</p><div class="assign-grid">${squad
+        .map((c) => {
+          const mounts = g.weapons.mountsOf(c).filter((m) => m !== w).map((m) => WEAPONS[m.id].name),
+            match = c.affinity?.includes(fam),
+            trait = c.kind === "pet" ? PETS[c.petId].traitDesc : "Assistant robot: steady aim, never strays.";
+          return `<button class="assign-card ${c === best ? "best" : ""}" data-id="${c.id}"><canvas width="64" height="54" aria-hidden="true"></canvas>${c === best ? '<span class="tiny">RECOMMENDED</span>' : ""}<b>${c.name}${c.kind === "pet" ? " · LV" + c.level : ""}</b><small>${match ? "✓ AFFINITY · " : ""}${trait}</small><small class="muted">${mounts.length ? "Carries: " + mounts.join(", ") : "No mounts yet"}</small></button>`;
+        })
+        .join("")}</div></div>`,
+    );
+    for (const cv of this.overlay.querySelectorAll(".assign-card canvas")) {
+      const c = squad.find((x) => x.id === cv.parentElement.dataset.id),
+        ctx = cv.getContext("2d");
+      ctx.imageSmoothingEnabled = false;
+      drawVoxel(ctx, voxelFrame(c.model, "idle", 0, 2), 32, 50);
+    }
+    for (const b of this.overlay.querySelectorAll(".assign-card"))
+      b.onclick = () => {
+        g.pets.assign(w, b.dataset.id);
+        g.toast(`${WEAPONS[w.id].name.toUpperCase()} → ${g.pets.byId(b.dataset.id).name.toUpperCase()}`, 2);
+        done();
       };
   }
   pause() {
@@ -374,6 +487,7 @@ export class UI {
     document.querySelector("#dash").hidden = true;
     document.querySelector("#skill").hidden = true;
     document.querySelector("#interact").hidden = true;
+    document.querySelector("#command").hidden = true;
     document.querySelector("#arena").classList.remove("playing");
     this.show(
       `<div class="panel" style="max-width:550px"><span class="tiny">${won ? "TRANSMISSION RECEIVED" : extracted ? "EVACUATION CONFIRMED" : "SIGNAL LOST"}</span><h2>${won ? "You survived the night." : extracted ? "Live to fight again." : "The forest remembers."}</h2><p>${g.player.hero.name} · ${STAGES[g.world.stage].name} · ${g.mode.name}</p><div class="result-stats"><div><strong>${g.kills}</strong><small>ELIMINATIONS</small></div><div><strong>${clock(g.time)}</strong><small>SURVIVED</small></div><div><strong>+${Math.floor(g.runGold)}</strong><small>GOLD BANKED</small></div></div><div class="menu-actions"><button class="primary" id="retry">DEPLOY AGAIN →</button><button id="home">MAIN MENU</button></div><p>Created by Georgia Rachel · ${g.save.available ? "Progress saved on this device." : "Browser storage unavailable. Keep this tab open to retain progress."}</p></div>`,
@@ -391,6 +505,7 @@ export class UI {
     document.querySelector("#dash").hidden = false;
     document.querySelector("#skill").hidden = false;
     document.querySelector("#interact").hidden = false;
+    document.querySelector("#command").hidden = false;
     document.querySelector("#hero-label").textContent =
       this.game.player.hero.name.toUpperCase();
     document.querySelector("#mode-label").textContent =
@@ -418,9 +533,12 @@ export class UI {
           return `<span class="slot potion" style="--tier:${def.color};--left:${Math.max(0, Math.min(1, left / def.time)).toFixed(2)}" title="${def.name} · ${Math.ceil(left)}s"><b>${Math.ceil(left)}</b></span>`;
         })
         .join(""),
+      sh = this.game.weapons?.shield,
+      shield = sh?.max ? `<span class="slot shield-pips" title="Aegis Shield charges" style="--tier:#8de6ff">${"◆".repeat(sh.charges)}${"◇".repeat(Math.max(0, sh.max - sh.charges))}</span>` : "",
       html =
         slot("armor", "AR") +
         slot("helmet", "HM") +
+        shield +
         potions +
         `<span class="loot">KEY ${p.keys}${p.lastLoot ? " · " + p.lastLoot.toUpperCase() : ""}</span>`;
     if (html !== this.lastGear) {
@@ -447,15 +565,20 @@ export class UI {
       `${Math.min(100, (100 * p.xp) / p.need)}%`;
     let key =
       g.weapons.weapons
-        .map((w) => w.id + w.level + w.evolved + w.disabled)
+        .map((w) => w.id + w.level + w.evolved + w.disabled + w.mount)
         .join(",") + JSON.stringify(p.passives);
     if (force || key !== this.lastLoadout) {
       this.lastLoadout = key;
+      const holder = (w) => {
+        if (w.mount === "self") return "BOT";
+        const c = g.pets?.ownerOf(w);
+        return c ? c.name.split(" ").pop().toUpperCase() : "";
+      };
       document.querySelector("#loadout").innerHTML =
         g.weapons.weapons
           .map(
             (w) =>
-              `<span>${w.disabled ? "STOLEN: " : ""}${w.evolved ? WEAPONS[w.id].evolved : WEAPONS[w.id].name} ${w.evolved ? "★" : w.level + "/5"}</span>`,
+              `<span>${w.disabled ? "STOLEN: " : ""}${w.evolved ? WEAPONS[w.id].evolved : WEAPONS[w.id].name} ${w.evolved ? "★" : w.level + "/5"}${holder(w) ? ` <i>· ${holder(w)}</i>` : ""}</span>`,
           )
           .join("") +
         Object.entries(p.passives)
@@ -479,6 +602,7 @@ export class UI {
     skill.textContent = `[E] ${g.skills.definition.name} · ${g.skills.cooldown > 0 ? Math.ceil(g.skills.cooldown) + "s" : "READY"}`;
     skill.disabled = g.skills.cooldown > 0;
     skill.setAttribute("aria-label", skill.textContent);
+    document.querySelector("#command").textContent = `[Q] Stance: ${g.stance === "hunt" ? "HUNT" : "GUARD"}`;
     document.querySelector("#interact").textContent =
       `[F] Activate portal · ${p.keys} keys`;
     document.querySelector("#mission-info").textContent =

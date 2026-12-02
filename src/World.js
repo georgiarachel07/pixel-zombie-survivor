@@ -1,5 +1,5 @@
-import { segmentRect } from "./Combat.js?v=2.4.0";
-import { baked, drawBakedFrame } from "./FXManager.js?v=2.4.0";
+import { segmentRect } from "./Combat.js?v=3.0.0";
+import { baked, drawBakedFrame } from "./FXManager.js?v=3.0.0";
 // Deterministic per-cell noise for stage layout (same city every run, no Math.random in build()).
 const hash2 = (x, y) => Math.abs(Math.sin(x * 127.1 + y * 311.7) * 43758.5453) % 1;
 export const CITY_ROADS = [1088, 1568, 2048, 2528, 3008];
@@ -514,6 +514,9 @@ export class World {
       g.fx.burst(o.x, o.y, "#a8aaa0", 8);
       if (o.kind === "tomb" && Math.random() < 0.18)
         g.pickups.drop(o.x, o.y, "key", 1);
+      // v3.0: smashed crates, ruins and rubble can hold potions.
+      if (["crate", "ruin", "rubble"].includes(o.kind) && Math.random() < 0.3)
+        g.pickups.drop(o.x + o.w / 2, o.y + o.h / 2, "potion", 0, { item: ["heal", "haste", "overdrive", "recharge", "magnet"][(Math.random() * 5) | 0] });
     }
   }
   update(dt, g) {

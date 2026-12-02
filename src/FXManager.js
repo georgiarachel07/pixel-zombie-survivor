@@ -33,6 +33,8 @@ import * as groundSlam from "../vendor/pixelfx/src/fx/impacts/ground-slam.js";
 import * as hitSpark from "../vendor/pixelfx/src/fx/impacts/hit-spark.js";
 import * as bluntHit from "../vendor/pixelfx/src/fx/impacts/blunt-hit.js";
 import * as quake from "../vendor/pixelfx/src/fx/nature/quake.js";
+import * as shieldBlock from "../vendor/pixelfx/src/fx/impacts/shield-block.js";
+import * as forceField from "../vendor/pixelfx/src/fx/scifi/force-field.js";
 const TOXIC = ["#16240e", "#2f4a16", "#5a8a24", "#8fc23a", "#c6ef6a", "#efffb0", "#ffffff"];
 
 const MODULES = { explosion, lightning, holy, dissolve, impact, tornado };
@@ -49,6 +51,8 @@ const POTION_GLASS = {
   iron: ["#1a1d24", "#3a4252", "#5f6e86", "#8ea2bd", "#c3d3e6", "#f0f6ff"],
   magnet: ["#0d1a2a", "#16365e", "#2662a3", "#4596e0", "#8ac6ff", "#d6ecff"],
   rage: ["#2a160d", "#5e2a16", "#a34a26", "#e07a45", "#ffb28a", "#ffe4d6"],
+  overdrive: ["#2a240d", "#5e5016", "#a38a26", "#e0c045", "#ffe08a", "#fff6d6"],
+  recharge: ["#0d2430", "#164a5e", "#2686a3", "#45c6e0", "#8aeeff", "#d6fbff"],
 };
 
 // name → { mod, fps, scale, opts(variant) }. Scale 0.5 matches the legacy 320→160 PixelFX draw size.
@@ -91,6 +95,9 @@ export const BAKE_SPECS = {
   "hit-spark": { mod: hitSpark, fps: 20, scale: 0.42 },
   "blunt-hit": { mod: bluntHit, fps: 15, scale: 0.45 },
   quake: { mod: quake, fps: 15, scale: 0.5, maxDuration: 1.5 },
+  // v3.0 Aegis Shield: block flash and the hex-lattice dome shown while charges are full
+  "shield-block": { mod: shieldBlock, fps: 18, scale: 0.42 },
+  dome: { mod: forceField, fps: 10, scale: 0.5 },
   // Screen-space weather: 2 s of the rain loop (24 frames) is enough to tile seamlessly enough.
   rain: {
     mod: rain,
@@ -231,6 +238,8 @@ export const PREWARM_KEYS = [
   "quake",
   "rain:light",
   "rain:storm",
+  "shield-block",
+  "dome",
 ];
 
 export class FXManager {
@@ -401,6 +410,14 @@ export class FXManager {
       if (e.type === "tornado" && e.age > 3) e.fx.stop();
       if (e.fx.done() || e.age > 4) this.effects.splice(i, 1);
     }
+  }
+  domeFrame() {
+    return baked("dome");
+  }
+  /** Translucent shield dome centred on (x, y) in screen space; k scales it to the shield radius. */
+  drawDome(ctx, x, y, k, time) {
+    const b = baked("dome");
+    if (b) drawBakedFrame(ctx, b, time, x, y, { scale: k, alpha: 0.55 });
   }
   drawPlayed(ctx, cx, cy, behind) {
     for (let p of this.played)

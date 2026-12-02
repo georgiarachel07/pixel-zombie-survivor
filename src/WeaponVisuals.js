@@ -270,3 +270,107 @@ export function drawChainsaw(ctx, reach, time, cutting = false) {
   }
   ctx.restore();
 }
+
+/** v3.0 pixel pitchfork along +x from the grip. Evolved tines burn. */
+export function drawPitchfork(ctx, reach, time, evolved = false) {
+  const R = (a, b, w, h, c) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(a, b, w, h);
+  };
+  R(0, -1, reach, 2, "#775037");
+  R(0, -1, reach, 1, "#9a6c4a");
+  R(reach, -6, 2, 12, "#99aab0");
+  for (const y of [-6, -1, 4]) {
+    R(reach + 2, y, 8, 2, "#e1eee5");
+    R(reach + 9, y, 1, 2, "#ffffff");
+    if (evolved) {
+      const f = ((time * 18) | 0) % 3;
+      R(reach + 4 + f, y - 2, 2, 2, f ? "#ff8a3a" : "#ffd27a");
+      R(reach + 7, y - 1 - f, 1, 1, "#fff2c0");
+    }
+  }
+}
+/** Small voxel-style buckler plate used by the Aegis Shield mount and its orbiting plates. */
+export function drawBuckler(ctx, x, y, evolved = false, flash = 0) {
+  const R = (a, b, w, h, c) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(Math.round(x + a), Math.round(y + b), w, h);
+  };
+  R(-4, -5, 8, 10, "#2c3a44");
+  R(-3, -4, 6, 8, flash > 0 ? "#e6fbff" : "#6f8fa8");
+  R(-3, -4, 6, 2, "#a9d3e8");
+  R(-1, -2, 2, 4, evolved ? "#f2c450" : "#8de6ff");
+  if (evolved) {
+    R(-4, -5, 8, 1, "#f2c450");
+    R(-4, 4, 8, 1, "#f2c450");
+  }
+}
+const GUN_TINT = { rifle: "#617267", bow: "#8a6a3a", bolt: "#5a4a3a", shuriken: "#657a82", knife: "#5d485f", robotGun: "#4a4636" };
+/**
+ * Draw every weapon mounted on one companion, stacked around its mount point and aimed at `angle`.
+ * Families: melee (blade/chainsaw/pitchfork), gun (barrel turret), magic (glowing emitter), shield (buckler).
+ */
+export function drawMounts(ctx, mounts, x, y, angle, time, firing = false) {
+  mounts.forEach((w, i) => {
+    const ox = x + (i % 2 ? -3 : 3) * Math.min(1, i),
+      oy = y - i * 4;
+    const flip = Math.cos(angle) < 0;
+    if (w.id === "shield") {
+      drawBuckler(ctx, ox, oy - 2, w.evolved, firing ? 0.1 : 0);
+      return;
+    }
+    ctx.save();
+    ctx.translate(Math.round(ox), Math.round(oy));
+    ctx.rotate(angle);
+    if (flip) ctx.scale(1, -1);
+    if (w.id === "chainsaw") {
+      ctx.scale(0.62, 0.62);
+      drawChainsaw(ctx, 16, time, firing);
+      if (w.evolved) {
+        ctx.translate(0, 9);
+        drawChainsaw(ctx, 16, time + 0.1, firing);
+      }
+    } else if (w.id === "pitchfork") {
+      ctx.scale(0.7, 0.7);
+      drawPitchfork(ctx, 12 + (firing ? 6 : 0), time, w.evolved);
+    } else if (["daggers", "sword", "robotSword"].includes(w.id)) {
+      const R = (a, b, ww, hh, c) => {
+        ctx.fillStyle = c;
+        ctx.fillRect(a, b, ww, hh);
+      };
+      R(0, -1, 3, 3, "#5c6f79");
+      R(3, -1, 11 + (firing ? 3 : 0), 2, w.id === "sword" ? "#fff0b0" : "#cfe3ea");
+      R(3, -1, 11, 1, "#ffffff");
+      if (w.evolved) R(3, 1, 9, 1, "#f2c450");
+    } else if (GUN_TINT[w.id]) {
+      const kick = firing ? 2 : 0,
+        R = (a, b, ww, hh, c) => {
+          ctx.fillStyle = c;
+          ctx.fillRect(a, b, ww, hh);
+        };
+      R(-2 - kick, -2, 6, 4, "#2a2e33");
+      R(2 - kick, -1, 9, 2, GUN_TINT[w.id]);
+      R(2 - kick, -1, 9, 1, "#a1ab95");
+      if (w.evolved) R(2 - kick, 1, 8, 1, "#f2c450");
+      if (firing && ((time * 30) | 0) % 2) {
+        R(11 - kick, -2, 3, 4, "#ffe08a");
+        R(13 - kick, -1, 2, 2, "#fff8dc");
+      }
+    } else {
+      // magic emitters: a glowing core tinted by the weapon, pulsing while it fires
+      const col = { fireball: "#ff8a3a", holy: "#edce77", thunder: "#a9d9ff", tornado: "#97bca8", necro: "#c6a2eb", wunder: "#9effe6", robot: "#93e3de" }[w.id] || "#cfd8c0",
+        pulse = firing ? 2 : Math.sin(time * 6 + i) > 0 ? 1 : 0;
+      ctx.fillStyle = "#2c3a44";
+      ctx.fillRect(-3, -3, 6, 6);
+      ctx.fillStyle = col;
+      ctx.fillRect(-2 - pulse / 2, -2 - pulse / 2, 4 + pulse, 4 + pulse);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-1, -1, 1, 1);
+      if (w.evolved) {
+        ctx.fillStyle = "#f2c450";
+        ctx.fillRect(-3, -4, 6, 1);
+      }
+    }
+    ctx.restore();
+  });
+}
