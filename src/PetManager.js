@@ -41,7 +41,7 @@ export class PetManager {
       ids = [...(loadout || save?.loadout || ["hound"])];
     // A class companion (e.g. the Warrior's Iron Tortoise) always deploys, on loan if not owned.
     if (hero.companion && !ids.includes(hero.companion)) ids.unshift(hero.companion);
-    this.list = ids.slice(0, 3).map((id, i) => this.make(id, save?.owned?.[id] || 1, i));
+    this.list = ids.slice(0, 3).map((id, i) => this.make(id, this.member?.petLevels?.[id] || save?.owned?.[id] || 1, i));
   }
   make(petId, level, i) {
     const def = PETS[petId] || PETS.hound,

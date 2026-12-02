@@ -7,6 +7,18 @@
 // Conn: { peerId, sendCtrl(obj), sendState(ArrayBuffer), onCtrl(cb), onState(cb), onClose(cb), close() }.
 
 export const PEER_SERVER = { host: "0.peerjs.com", port: 443, path: "/", key: "peerjs", secure: true };
+/** Local QA only (?qa&peer=host:port on a localhost dev server): a mock signaling server. */
+export function signalingServer(loc = globalThis.location) {
+  try {
+    const q = new URLSearchParams(loc?.search || ""),
+      peer = q.get("peer");
+    if (q.has("qa") && peer && ["127.0.0.1", "localhost"].includes(loc.hostname)) {
+      const [host, port] = peer.split(":");
+      return { host, port: Number(port) || 9000, path: "/", key: "peerjs", secure: false };
+    }
+  } catch {}
+  return PEER_SERVER;
+}
 // Same public ICE servers the official PeerJS client uses by default (Google STUN + PeerJS TURN relays).
 export const ICE_SERVERS = [
   { urls: "stun:stun.l.google.com:19302" },
@@ -53,7 +65,7 @@ class Conn {
 
 /** Internet transport over PeerJS Cloud signaling + WebRTC data channels. */
 export class PeerLink {
-  constructor({ id, server = PEER_SERVER, iceServers = ICE_SERVERS, env = globalThis } = {}) {
+  constructor({ id, server = signalingServer(), iceServers = ICE_SERVERS, env = globalThis } = {}) {
     this.id = id || `deadwood-v3-p-${token()}`;
     this.server = server;
     this.iceServers = iceServers;

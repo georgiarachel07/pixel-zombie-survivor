@@ -67,6 +67,7 @@ export class Save {
           weather: st.weather !== false,
           difficulty: ["easy", "normal", "hard", "nightmare"].includes(st.difficulty) ? st.difficulty : "normal",
           squadBots: Number.isFinite(Number(st.squadBots)) ? Math.max(0, Math.min(3, Math.floor(Number(st.squadBots)))) : 2,
+          callsign: String(st.callsign || "SURVIVOR").replace(/[^\w .'-]/g, "").toUpperCase().slice(0, 12) || "SURVIVOR",
         };
       }
     } catch {}

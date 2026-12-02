@@ -1,12 +1,13 @@
 // v3.2 compact binary snapshots for online co-op. The host encodes the whole battle ~20× per second;
 // guests decode it into the same managers they render with. Positions are u16 at 1/16 px precision.
-import { HEROES, WEAPONS, ENEMY_TYPES, BOSS_TYPES, POTIONS, STAGES } from "../data.js?v=3.2.0";
+import { HEROES, WEAPONS, ENEMY_TYPES, BOSS_TYPES, POTIONS, STAGES, PASSIVES } from "../data.js?v=3.2.0";
 
 export const NET_VERSION = 3;
 export const HERO_IDS = HEROES.map((h) => h.id);
 export const WEAPON_IDS = Object.keys(WEAPONS);
 export const ENEMY_IDS = [...Object.keys(ENEMY_TYPES), ...BOSS_TYPES, "bomber", "blaster"];
 export const POTION_IDS = Object.keys(POTIONS);
+export const PASSIVE_IDS = Object.keys(PASSIVES);
 export const STAGE_IDS = Object.keys(STAGES);
 export const MODEL_IDS = ["unit", "hound", "cat", "tortoise", "crow", "golem", "guarddog", "scavenger", "fairy", "fox"];
 export const PICKUP_TYPES = ["xp", "gold", "heal", "rapid", "potion", "gear", "rewardChest", "key", "chest"];
@@ -146,7 +147,7 @@ export function encodeSnapshot(g, tick, fxEvents = []) {
   w.u8(idx(STAGE_IDS, g.world.stage));
   w.u32(g.world.seed >>> 0);
   w.u8(g.director?.index || 0);
-  w.f32(g.director?.nextAt ?? 0);
+  w.f32(g.director?.nextSpawn ?? 0);
   w.u8(idx(["clear", "rain", "storm"], g.weather?.kind || "clear"));
   w.u8(Math.round((g.weather?.intensity || 0) * 255));
   // ---- members ----
@@ -156,6 +157,7 @@ export function encodeSnapshot(g, tick, fxEvents = []) {
     const pl = m.player,
       W = m.weapons;
     w.u8(m.slot);
+    w.u8((m.tp || 0) & 255);
     w.u8(idx(HERO_IDS, pl.hero.id));
     w.pos(pl.x, pl.y);
     w.u16(Math.max(0, pl.hp));
@@ -165,6 +167,9 @@ export function encodeSnapshot(g, tick, fxEvents = []) {
     w.u8(Math.max(0, Math.min(255, (pl.downTime || 0) * 8)));
     w.u8(Math.max(0, Math.min(255, (pl.revive || 0) * 80)));
     w.u8(pl.keys || 0);
+    w.u8(Math.min(255, Math.ceil((m.skills?.cooldown || 0) * 4)));
+    w.u8((m.stance === "hunt" ? 1 : 0) | ((m.skills?.level || 1) << 1));
+    w.u16(Math.min(65535, pl.level || 1));
     w.u8((pl.gear?.armor?.tier || 0) | ((pl.gear?.helmet?.tier || 0) << 2));
     const anim = pl.weaponAnimation;
     w.u8(anim ? idx(WEAPON_IDS, anim.id) + 1 : 0);
@@ -192,6 +197,12 @@ export function encodeSnapshot(g, tick, fxEvents = []) {
       w.u8(x.level | (x.evolved ? 128 : 0));
       w.u8(mountCode(m, x));
       w.u8(x.disabled ? 1 : 0);
+    }
+    const pas = Object.entries(pl.passives || {});
+    w.u8(pas.length);
+    for (const [id, lv] of pas) {
+      w.u8(idx(PASSIVE_IDS, id));
+      w.u8(lv);
     }
     // companions (Unit-7 + pets)
     const squad = squadOf(m);
@@ -342,7 +353,8 @@ export function encodeSnapshot(g, tick, fxEvents = []) {
     w.u8(idx(["dormant", "ready", "open", "spent"], o.state || "dormant"));
     w.u8(o.unlocked ? 1 : 0);
   }
-  const gone = g.world.baseCount ? g.world.obstacles.slice(0, g.world.baseCount).reduce((a, o, i) => (o.active ? a : (a.push(i), a)), []) : [];
+  // props destroyed since the map was generated (index into world.base, the generation-time list)
+  const gone = (g.world.base || []).reduce((a, o, i) => (o.active ? a : (a.push(i), a)), []);
   w.u16(Math.min(gone.length, 600));
   for (const i of gone.slice(0, 600)) w.u16(i);
   // ---- fx events (json) ----
@@ -372,7 +384,7 @@ export function decodeSnapshot(buf) {
   s.weatherK = r.u8() / 255;
   s.members = [];
   for (let n = r.u8(); n > 0; n--) {
-    const m = { slot: r.u8(), hero: HERO_IDS[r.u8()] };
+    const m = { slot: r.u8(), tp: r.u8(), hero: HERO_IDS[r.u8()] };
     [m.x, m.y] = r.pos();
     m.hp = r.u16();
     m.maxHp = r.u16();
@@ -382,6 +394,11 @@ export function decodeSnapshot(buf) {
     m.downTime = r.u8() / 8;
     m.revive = r.u8() / 80;
     m.keys = r.u8();
+    m.skillCool = r.u8() / 4;
+    const st = r.u8();
+    m.stance = st & 1 ? "hunt" : "guard";
+    m.skillLevel = st >> 1;
+    m.level = r.u16();
     const gear = r.u8();
     m.armor = gear & 3;
     m.helmet = (gear >> 2) & 3;
@@ -401,6 +418,11 @@ export function decodeSnapshot(buf) {
       const id = WEAPON_IDS[r.u8()],
         lv = r.u8();
       m.weapons.push({ id, level: lv & 127, evolved: !!(lv & 128), mountCode: r.u8(), disabled: !!r.u8() });
+    }
+    m.passives = {};
+    for (let k = r.u8(); k > 0; k--) {
+      const id = PASSIVE_IDS[r.u8()];
+      m.passives[id] = r.u8();
     }
     m.squad = [];
     for (let k = r.u8(); k > 0; k--) {

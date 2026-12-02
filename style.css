@@ -1112,7 +1112,7 @@ a {
 }
 .lobby-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
   margin: 10px 0;
 }
@@ -1467,4 +1467,105 @@ a {
 .facility button {
   font-size: 10px;
   margin-top: auto;
+}
+
+/* v3.2 · online co-op room */
+.room-code {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--mint);
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+.room-code strong {
+  font-size: 28px;
+  letter-spacing: 8px;
+  color: var(--mint);
+  flex: 1;
+}
+.roster-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 4px;
+}
+.roster-list li {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  font-size: 11px;
+}
+.roster-list li.me {
+  border-color: #ffe08a;
+}
+.roster-list li.empty {
+  display: block;
+  color: var(--muted);
+  border-style: dashed;
+}
+.roster-list li span {
+  color: var(--muted);
+}
+.roster-list li i {
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 1px;
+  color: var(--red);
+}
+.roster-list li i.ready {
+  color: var(--mint);
+}
+.panel.waiting h2 {
+  margin-top: 4px;
+}
+@media (max-width: 640px) {
+  .lobby-grid {
+    grid-template-columns: 1fr;
+  }
+  .room-code strong {
+    font-size: 20px;
+    letter-spacing: 5px;
+  }
+}
+#team-hud {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+  max-width: 200px;
+}
+#team-hud .mate {
+  display: grid;
+  grid-template-columns: 64px 1fr 52px;
+  gap: 6px;
+  align-items: center;
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+#team-hud .mate b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#team-hud .bar {
+  height: 4px;
+  background: #18261f;
+}
+#team-hud .bar i {
+  display: block;
+  height: 100%;
+  background: #9fd6a0;
+}
+#team-hud .mate.down .bar i {
+  background: #e8806c;
+}
+#team-hud .mate.down small {
+  color: #ff9a8a;
+}
+#team-hud .mate.dead {
+  opacity: 0.5;
 }

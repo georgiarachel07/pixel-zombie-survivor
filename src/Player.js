@@ -196,8 +196,9 @@ export class Player {
         this.downTime = 25;
         this.revive = 0;
         this.hp = 0;
-        game.toast?.("YOU'RE DOWN · HOLD ON, YOUR SQUAD IS COMING", 3);
-      } else game.end(false);
+        game.onDowned ? game.onDowned(this) : game.toast?.("YOU'RE DOWN · HOLD ON, YOUR SQUAD IS COMING", 3);
+      } else if (game.playerDied) game.playerDied(this);
+      else game.end(false);
     }
   }
   addXP(value) {

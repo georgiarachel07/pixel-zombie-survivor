@@ -20,6 +20,8 @@ import {
   facilityCost,
 } from "./data.js?v=3.2.0";
 import { BACKSTORIES } from "./story.js?v=3.2.0";
+import { OnlineSession, PICK_SECONDS, MAX_PLAYERS } from "./net/OnlineSession.js?v=3.2.0";
+const TEAM_COLORS = ["#ffe08a", "#8de6ff", "#ff9ecf", "#b4f08a"];
 import { voxelFrame, drawVoxel } from "./VoxelModels.js?v=3.2.0";
 import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.2.0";
 import { drawHero, drawEnemySprite } from "./Sprites.js?v=3.2.0";
@@ -88,7 +90,7 @@ export class UI {
     document.querySelector("#command").hidden = true;
     document.querySelector("#arena").classList.remove("playing", "expanded");
     this.show(
-      `<div class="menu"><div class="eyeline">NO RESCUE IS COMING</div><h1>DEADWOOD<br><span>SIGNAL.</span></h1><p class="intro">The last transmission went silent.<br>Now the dead are listening.<br>Build your arsenal. Survive the night.</p><div class="menu-actions"><button class="primary" id="deploy">DEPLOY SURVIVOR →</button><button id="shop">UPGRADE SHOP</button><button id="guide">FIELD GUIDE</button><button id="journal">FIELD JOURNAL · ${Object.keys(g.save.data.journal).filter((k) => JOURNAL[k]).length}/${Object.keys(JOURNAL).length}</button><button id="evac">EVACUATION CENTER · ${g.save.data.evac?.rescued || 0} SHELTERED</button><button id="settings">SETTINGS</button><button id="prologue">PROLOGUE</button><button id="coop">CO-OP LOBBY${g.multiplayer?.connected ? " · " + g.multiplayer.peers.size + " ONLINE" : ""}</button></div><div class="meta-line">${g.save.data.runs} RUNS &nbsp; / &nbsp; <b>${g.save.data.gold} GOLD</b> &nbsp; / &nbsp; BEST ${g.save.data.bestKills} KILLS</div></div>`,
+      `<div class="menu"><div class="eyeline">NO RESCUE IS COMING</div><h1>DEADWOOD<br><span>SIGNAL.</span></h1><p class="intro">The last transmission went silent.<br>Now the dead are listening.<br>Build your arsenal. Survive the night.</p><div class="menu-actions"><button class="primary" id="deploy">DEPLOY SURVIVOR →</button><button id="shop">UPGRADE SHOP</button><button id="guide">FIELD GUIDE</button><button id="journal">FIELD JOURNAL · ${Object.keys(g.save.data.journal).filter((k) => JOURNAL[k]).length}/${Object.keys(JOURNAL).length}</button><button id="evac">EVACUATION CENTER · ${g.save.data.evac?.rescued || 0} SHELTERED</button><button id="settings">SETTINGS</button><button id="prologue">PROLOGUE</button><button id="coop">ONLINE CO-OP${this.session && this.session.phase === "lobby" ? " · ROOM " + this.session.code : ""}</button></div><div class="meta-line">${g.save.data.runs} RUNS &nbsp; / &nbsp; <b>${g.save.data.gold} GOLD</b> &nbsp; / &nbsp; BEST ${g.save.data.bestKills} KILLS</div></div>`,
     );
     this.overlay.querySelector("#deploy").onclick = () => this.select();
     this.overlay.querySelector("#shop").onclick = () => this.shop();
@@ -100,84 +102,123 @@ export class UI {
     this.overlay.querySelector("#settings").onclick = () => this.settings(() => this.menu());
     g.audio.setTrack?.("menu");
   }
-  /** Co-op lobby: LOCAL room codes (same browser), DIRECT copy/paste WebRTC, and ONLINE room codes. */
-  lobby(view = "main", extra = {}) {
+  /**
+   * v3.2 co-op lobby. ONLINE: room code over the internet (PeerJS matchmaking + direct WebRTC).
+   * LOCAL TABS: the same room flow between tabs/windows of this browser.
+   */
+  lobby() {
     const g = this.game,
-      mp = g.multiplayer,
-      esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-    if (!mp) return;
-    const peers = [...mp.peers.values()]
-        .map((p) => `<li>${esc(p.name)} · ${esc(p.hero || "")}${p.level ? " · LV" + p.level : ""}${p.stage ? " · " + esc(p.stage) : ""}</li>`)
-        .join(""),
-      status = `<div class="lobby-status ${mp.state}"><b>${esc(mp.statusLabel())}</b>${mp.state === "error" ? `<p>${esc(mp.error)}</p>` : ""}${peers ? `<ul>${peers}</ul>` : ""}</div>`;
-    let body = "";
-    if (view === "direct-host")
-      body = `<p><b>Step 1.</b> Send this offer code to your partner.</p><textarea id="offer" readonly rows="4">${esc(extra.offer || "Generating…")}</textarea><button id="copy-offer">Copy offer</button><p><b>Step 2.</b> Paste the answer code they send back.</p><textarea id="answer" rows="4" placeholder="Paste answer code"></textarea><div class="menu-actions"><button class="primary" id="connect">CONNECT →</button><button id="back-lobby">Back</button></div>`;
-    else if (view === "direct-join")
-      body = `<p><b>Step 1.</b> Paste the host's offer code.</p><textarea id="offer" rows="4" placeholder="Paste offer code">${esc(extra.offerIn || "")}</textarea><button id="make-answer">Create answer</button><p><b>Step 2.</b> Send this answer code back to the host.</p><textarea id="answer" readonly rows="4">${esc(extra.answer || "")}</textarea><button id="copy-answer" ${extra.answer ? "" : "disabled"}>Copy answer</button><div class="menu-actions"><button id="back-lobby">Back</button></div>`;
-    else
-      body = `<label class="lobby-name">CALLSIGN<input id="mp-name" maxlength="12" value="${esc(mp.name)}"></label>
+      S = this.session,
+      esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]),
+      unlocked = HEROES.filter((h) => !h.unlock || g.save.data.totalGold >= h.unlock),
+      heroOpts = (sel) => unlocked.map((h) => `<option value="${h.id}" ${h.id === sel ? "selected" : ""}>${h.name}</option>`).join("");
+    this.netName = this.netName || g.save.data.settings.callsign || "SURVIVOR";
+    g.netName = this.netName;
+    let body;
+    if (!S || S.phase === "closed" || S.phase === "error") {
+      body = `${S?.phase === "error" ? `<div class="lobby-status error"><b>Connection problem</b><p>${esc(S.error)}</p></div>` : ""}
+        <div class="select-row"><label class="lobby-name">CALLSIGN<input id="mp-name" maxlength="12" value="${esc(this.netName)}"></label><label>SURVIVOR<select id="mp-hero">${heroOpts(this.hero)}</select></label></div>
         <div class="lobby-grid">
-          <div class="lobby-card"><span class="tiny">LOCAL · SAME BROWSER</span><p>Open the game in another tab or window on this device and share the room code.</p><div class="menu-actions"><button class="primary" id="host">HOST ROOM</button></div><label>ROOM CODE<input id="code" maxlength="5" placeholder="ABCDE" value="${mp.mode === "local" ? esc(mp.code) : ""}"></label><button id="join">JOIN</button></div>
-          <div class="lobby-card"><span class="tiny">DIRECT · NO SERVER</span><p>WebRTC with copy/paste codes. Works on the same network; may fail across strict firewalls.</p><div class="menu-actions"><button id="direct-host">CREATE OFFER</button><button id="direct-join">I HAVE AN OFFER</button></div></div>
-          <div class="lobby-card"><span class="tiny">ONLINE · ROOM CODE</span><p>${mp.signalingUrl ? "Signaling server configured." : "Needs a signaling server. <b>Not configured</b> in this build."}</p><div class="menu-actions"><button id="online-host">HOST ONLINE</button><button id="online-join">JOIN ONLINE</button></div></div>
+          <div class="lobby-card"><span class="tiny">ONLINE · ANYWHERE</span><p>Host a room and send the 5-letter code to up to 3 friends. Everyone fights in the <b>same world</b>.</p><div class="menu-actions"><button class="primary" id="online-host">HOST ONLINE ROOM</button></div><label>ROOM CODE<input id="code" maxlength="5" placeholder="ABCDE" autocomplete="off"></label><button id="online-join">JOIN ONLINE</button></div>
+          <div class="lobby-card"><span class="tiny">LOCAL TABS · THIS DEVICE</span><p>Same thing between tabs or windows of this browser — handy for couch play on one PC with two windows.</p><div class="menu-actions"><button id="local-host">HOST LOCAL ROOM</button><button id="local-join">JOIN LOCAL</button></div></div>
         </div>
-        <p class="muted">Presence co-op: each survivor fights their own horde and sees partners as ghosts on the same stage.</p>
-        <div class="menu-actions">${mp.state !== "offline" && mp.state !== "error" ? '<button id="leave">LEAVE ROOM</button>' : ""}<button id="back">Back</button></div>`;
-    this.show(`<div class="panel lobby"><div class="panel-head"><div><span class="tiny">SIGNAL BOOSTER</span><h2>Co-op lobby</h2></div></div>${status}${body}</div>`, view === "main");
+        <p class="muted">Shared team XP — each survivor picks their own upgrades. Revive each other by standing over a downed teammate. Squad bots fill empty slots (4 survivors max).</p>
+        <div class="menu-actions"><button id="back">Back</button></div>`;
+    } else if (S.phase === "connecting") {
+      body = `<div class="lobby-status"><b>${S.isHost ? "Opening a room…" : "Joining room " + esc(S.code) + "…"}</b><p>${S.kind === "online" ? "Contacting the matchmaking server and opening a direct link." : "Looking for the other tab."}</p></div><div class="menu-actions"><button id="leave">Cancel</button></div>`;
+    } else {
+      const players = (S.isHost ? S.roster : S.roster || []).slice().sort((a, b) => a.slot - b.slot),
+        mine = S.isHost ? 0 : S.slot,
+        rows = players
+          .map((p) => {
+            const h = HEROES.find((x) => x.id === p.hero);
+            return `<li class="${p.slot === mine ? "me" : ""}"><b>${esc(p.name)}${p.host ? " · HOST" : ""}${p.slot === mine ? " · YOU" : ""}</b><span>${esc(h?.name || p.hero)}</span><i class="${p.ready || p.host ? "ready" : ""}">${p.host ? "LEADER" : p.ready ? "READY" : "NOT READY"}</i></li>`;
+          })
+          .join(""),
+        empty = Math.max(0, MAX_PLAYERS - players.length),
+        bots = Math.min(empty, g.save.data.settings.squadBots ?? 2);
+      body = `<div class="room-code"><span class="tiny">${S.kind === "online" ? "ONLINE ROOM CODE" : "LOCAL ROOM CODE"}</span><strong id="room-code">${esc(S.code)}</strong><button id="copy-code">Copy</button></div>
+        <ul class="roster-list">${rows}${Array.from({ length: empty }, (_, i) => `<li class="empty">${i < bots ? "Squad bot will fill this slot" : "Open slot"}</li>`).join("")}</ul>
+        <div class="select-row"><label>YOUR SURVIVOR<select id="mp-hero">${heroOpts(S.hero)}</select></label>
+        ${S.isHost ? `<label>STAGE<select id="mp-stage">${Object.entries(STAGES).map(([id, st]) => `<option value="${id}" ${S.stage === id ? "selected" : ""}>${st.name}</option>`).join("")}</select></label><label>MODE<select id="mp-mode">${Object.entries(MODES).map(([id, m]) => `<option value="${id}" ${S.mode === id ? "selected" : ""}>${m.name}</option>`).join("")}</select></label>` : `<p class="muted">Stage: <b>${esc(STAGES[S.stage]?.name || S.stage)}</b> · Mode: <b>${esc(MODES[S.mode]?.name || S.mode)}</b><br>The host picks the route and deploys the squad.</p>`}</div>
+        <div class="menu-actions">${S.isHost ? `<button class="primary" id="mp-start">DEPLOY SQUAD (${players.length}) →</button>` : `<button class="primary" id="mp-ready">${S.ready ? "READY ✓ (TAP TO UNREADY)" : "I'M READY"}</button>`}<button id="leave">Leave room</button></div>
+        <p class="muted">${S.isHost ? (players.length < 2 ? "Share the code — friends join from ONLINE CO-OP → JOIN. You can also deploy solo with bots." : "Everyone's in? Deploy when ready.") : "Waiting for the host to deploy…"}</p>`;
+    }
+    this.show(`<div class="panel lobby"><div class="panel-head"><div><span class="tiny">SIGNAL BOOSTER</span><h2>Online co-op</h2></div></div>${body}</div>`, !S || S.phase !== "lobby");
     const $ = (q) => this.overlay.querySelector(q),
-      name = () => ($("#mp-name")?.value || mp.name).trim().toUpperCase() || "SURVIVOR",
-      refresh = () => this.lobby(view, extra);
+      name = () => {
+        const v = ($("#mp-name")?.value || this.netName).trim().toUpperCase().replace(/[^\w .'-]/g, "").slice(0, 12) || "SURVIVOR";
+        this.netName = g.netName = v;
+        g.save.setting?.("callsign", v);
+        return v;
+      };
     if (this.unlisten) this.unlisten();
-    this.unlisten = mp.onChange(() => {
-      if (view !== "main" || this.lobbyQueued) return;
-      // Re-render once per frame at most, outside the event that changed the state.
-      this.lobbyQueued = true;
-      requestAnimationFrame(() => {
-        this.lobbyQueued = false;
-        if (this.overlay.querySelector(".lobby") && this.game.state === "menu") refresh();
+    this.unlisten = null;
+    if (S) {
+      this.unlisten = S.onChange(() => {
+        if (this.lobbyQueued) return;
+        this.lobbyQueued = true;
+        requestAnimationFrame(() => {
+          this.lobbyQueued = false;
+          if (this.overlay.querySelector(".lobby") && g.state !== "playing" && g.state !== "upgrade") this.lobby();
+        });
       });
+    }
+    const open = async (role, kind) => {
+      const hero = $("#mp-hero")?.value || this.hero,
+        code = $("#code")?.value || "";
+      this.hero = hero;
+      this.session?.close(true);
+      const s = (this.session = new OnlineSession(g, role, kind, { name: name(), hero, stage: this.stage, mode: this.mode }));
+      g.lobbyNet = s;
+      this.lobby();
+      if (role === "host") await s.host();
+      else await s.join(code);
+      if (this.session === s && g.state !== "playing") this.lobby();
+    };
+    $("#online-host")?.addEventListener("click", () => open("host", "online"));
+    $("#online-join")?.addEventListener("click", () => open("guest", "online"));
+    $("#local-host")?.addEventListener("click", () => open("host", "local"));
+    $("#local-join")?.addEventListener("click", () => {
+      const c = $("#code");
+      if (c && !c.value) {
+        c.focus();
+        g.toast("TYPE THE ROOM CODE FROM THE OTHER TAB", 2.5, true);
+        return;
+      }
+      open("guest", "local");
+    });
+    $("#code")?.addEventListener("keydown", (e) => e.key === "Enter" && open("guest", "online"));
+    $("#mp-hero")?.addEventListener("change", (e) => {
+      this.hero = e.target.value;
+      if (S && S.phase === "lobby") S.setMine(e.target.value);
+    });
+    $("#mp-stage")?.addEventListener("change", (e) => S.setRoute(e.target.value, S.mode));
+    $("#mp-mode")?.addEventListener("change", (e) => S.setRoute(S.stage, e.target.value));
+    $("#mp-ready")?.addEventListener("click", () => {
+      S.setMine(null, !S.ready);
+      this.lobby();
+    });
+    $("#mp-start")?.addEventListener("click", () => {
+      this.unlisten?.();
+      this.unlisten = null;
+      S.start();
+    });
+    $("#copy-code")?.addEventListener("click", () => {
+      navigator.clipboard?.writeText(S.code).catch(() => {});
+      g.toast("ROOM CODE COPIED · " + S.code, 2, true);
+    });
+    $("#leave")?.addEventListener("click", () => {
+      S?.close();
+      this.session = null;
+      g.lobbyNet = null;
+      this.lobby();
     });
     $("#back")?.addEventListener("click", () => {
       this.unlisten?.();
       this.unlisten = null;
       this.menu();
     });
-    $("#back-lobby")?.addEventListener("click", () => this.lobby());
-    $("#leave")?.addEventListener("click", () => mp.leave());
-    $("#host")?.addEventListener("click", () => mp.host(name()));
-    $("#join")?.addEventListener("click", () => mp.join($("#code").value, name()));
-    $("#online-host")?.addEventListener("click", () => mp.online("host"));
-    $("#online-join")?.addEventListener("click", () => mp.online("guest", $("#code")?.value || ""));
-    $("#direct-host")?.addEventListener("click", async () => {
-      mp.name = name();
-      this.lobby("direct-host", {});
-      const offer = await mp.createOffer();
-      if (offer) this.lobby("direct-host", { offer });
-      else this.lobby();
-    });
-    $("#direct-join")?.addEventListener("click", () => {
-      mp.name = name();
-      this.lobby("direct-join", {});
-    });
-    $("#make-answer")?.addEventListener("click", async () => {
-      const offerIn = $("#offer").value,
-        answer = await mp.acceptOffer(offerIn);
-      if (answer) this.lobby("direct-join", { offerIn, answer });
-      else this.lobby();
-    });
-    $("#connect")?.addEventListener("click", async () => {
-      if (await mp.acceptAnswer($("#answer").value)) this.lobby();
-      else this.lobby();
-    });
-    const copy = (id) => {
-      const t = $(id);
-      t.select();
-      navigator.clipboard?.writeText(t.value).catch(() => document.execCommand?.("copy"));
-      g.toast("CODE COPIED", 1.5);
-    };
-    $("#copy-offer")?.addEventListener("click", () => copy("#offer"));
-    $("#copy-answer")?.addEventListener("click", () => copy("#answer"));
   }
   select() {
     const g = this.game,
@@ -553,33 +594,101 @@ export class UI {
       };
     $("#back").onclick = back;
   }
-  levelUp() {
+  /**
+   * Level-up picker. opt (v3.2 co-op): { choices, timeout, onDone, remote(i, mount) }.
+   * remote = a guest's pick that the host applies; onDone replaces the solo "resume".
+   */
+  levelUp(opt = {}) {
     const g = this.game;
     g.state = "upgrade";
     g.input.clear();
-    g.audio.effect("level");
-    let choices = g.weapons.choices();
+    if (!opt.remote) g.audio.effect("level");
+    const choices = opt.choices || g.weapons.choices(),
+      co = g.members?.length > 1;
     this.show(
-      `<div class="panel"><span class="tiny">EVOLVE OR BE OVERRUN</span><h2>Level ${g.player.level} · Choose an upgrade</h2><p>The horde is paused. Make it count.</p><div class="choices">${choices.map((c, i) => `<button class="upgrade" data-choice="${i}"><span>${c.type.toUpperCase()}<br>LV ${c.level}</span><strong>${c.name}</strong><small>${c.desc}</small></button>`).join("")}</div></div>`,
+      `<div class="panel"><span class="tiny">EVOLVE OR BE OVERRUN</span><h2>Level ${g.player.level} · Choose an upgrade</h2><p>${co ? "The whole squad picks while the horde waits" : "The horde is paused. Make it count."}${opt.timeout ? ` · <b class="pick-clock">${opt.timeout}s</b>` : ""}</p><div class="choices">${choices.map((c, i) => `<button class="upgrade" data-choice="${i}"><span>${c.type.toUpperCase()}<br>LV ${c.level}</span><strong>${c.name}</strong><small>${c.desc}</small></button>`).join("")}</div></div>`,
     );
-    const resume = () => {
-      this.overlay.innerHTML = "";
-      g.state = "playing";
-      g.input.clear();
-      this.update(true);
+    const resume =
+      opt.onDone ||
+      (() => {
+        this.overlay.innerHTML = "";
+        g.state = "playing";
+        g.input.clear();
+        this.update(true);
+      });
+    let picked = false,
+      finished = false,
+      pendingAssign = null;
+    const finish = (fn) => {
+      if (finished) return;
+      finished = true;
+      clearInterval(this.pickTimer);
+      fn();
     };
-    for (let b of this.overlay.querySelectorAll("[data-choice]"))
-      b.onclick = () => {
-        const c = choices[+b.dataset.choice],
-          isNew = c.type === "weapon" && !g.weapons.weapons.some((w) => w.id === c.id);
-        g.weapons.choose(c);
-        const w = isNew && g.weapons.weapons.find((x) => x.id === c.id);
-        if (w && g.pets && w.mount !== "self") this.assign(w, resume);
-        else resume();
-      };
+    const pick = (i) => {
+      if (picked) return;
+      picked = true;
+      const c = choices[i],
+        isNew = c.type === "weapon" && !g.weapons.weapons.some((w) => w.id === c.id);
+      if (opt.remote) {
+        // guest: the host applies the pick; we only choose who carries a new weapon
+        const self = c.id === "robotSword" || c.id === "robotGun";
+        if (isNew && g.pets && !self) {
+          pendingAssign = (mount) => finish(() => opt.remote(i, mount));
+          this.assign({ id: c.id, mount: null }, pendingAssign, true);
+        } else finish(() => opt.remote(i, null));
+        return;
+      }
+      g.weapons.choose(c);
+      const w = isNew && g.weapons.weapons.find((x) => x.id === c.id);
+      if (w && g.pets && w.mount !== "self") {
+        pendingAssign = () => finish(resume);
+        this.assign(w, pendingAssign);
+      } else finish(resume);
+    };
+    for (let b of this.overlay.querySelectorAll("[data-choice]")) b.onclick = () => pick(+b.dataset.choice);
+    clearInterval(this.pickTimer);
+    if (opt.timeout) {
+      // co-op: auto-pick so one idle player never stalls the squad
+      const until = performance.now() + opt.timeout * 1000;
+      this.pickTimer = setInterval(() => {
+        const left = Math.max(0, Math.ceil((until - performance.now()) / 1000));
+        for (const el of this.overlay.querySelectorAll(".pick-clock")) el.textContent = left + "s";
+        if (left > 0) return;
+        if (!picked) pick(0);
+        if (pendingAssign) pendingAssign("auto");
+        finish(() => {});
+      }, 250);
+    }
+  }
+  /** Co-op: shown after you pick while teammates are still choosing. */
+  waiting(net) {
+    const g = this.game;
+    if (g.state !== "upgrade") return;
+    this.show(`<div class="panel waiting" style="max-width:420px"><span class="tiny">SQUAD LEVEL ${g.player.level}</span><h2>Waiting for your squad…</h2><p>Teammates are choosing their upgrades. Anyone who takes longer than ${PICK_SECONDS} seconds gets an automatic pick.</p></div>`);
+  }
+  /** Co-op Esc menu: the world keeps running for everyone. */
+  netMenu() {
+    const g = this.game,
+      host = g.net?.isHost;
+    this.show(
+      `<div class="panel net-menu" style="max-width:440px"><span class="tiny">${g.net ? g.net.statusLabel() : "CO-OP"}</span><h2>Squad menu</h2><p>The fight continues while this menu is open — online games can't pause.</p><div class="menu-actions"><button class="primary" id="nm-resume">BACK TO THE FIGHT →</button><button id="nm-settings">SETTINGS</button><button id="nm-leave">${host ? "END RUN FOR THE SQUAD (BANK GOLD)" : "LEAVE GAME (BANK GOLD)"}</button></div></div>`,
+    );
+    const $ = (q) => this.overlay.querySelector(q);
+    $("#nm-resume").onclick = () => (this.overlay.innerHTML = "");
+    $("#nm-settings").onclick = () => this.settings(() => this.netMenu());
+    $("#nm-leave").onclick = () => {
+      const net = g.net;
+      if (host) g.end(false, true);
+      else {
+        net?.close();
+        this.session = null;
+        g.end(false, true);
+      }
+    };
   }
   /** v3.0: choose which companion wields a newly unlocked weapon (best match pre-selected). */
-  assign(w, done) {
+  assign(w, done, preview = false) {
     const g = this.game,
       you = { id: "player", kind: "player", name: "You (Survivor)", affinity: [] },
       squad = [you, ...g.pets.all()],
@@ -604,9 +713,9 @@ export class UI {
     }
     for (const b of this.overlay.querySelectorAll(".assign-card"))
       b.onclick = () => {
-        g.pets.assign(w, b.dataset.id);
-        g.toast(`${WEAPONS[w.id].name.toUpperCase()} → ${b.dataset.id === "player" ? "YOU" : g.pets.byId(b.dataset.id).name.toUpperCase()}`, 2);
-        done();
+        if (!preview) g.pets.assign(w, b.dataset.id);
+        g.toast(`${WEAPONS[w.id].name.toUpperCase()} → ${b.dataset.id === "player" ? "YOU" : g.pets.byId(b.dataset.id).name.toUpperCase()}`, 2, true);
+        done(b.dataset.id);
       };
   }
   pause() {
@@ -628,9 +737,10 @@ export class UI {
     document.querySelector("#command").hidden = true;
     document.querySelector("#arena").classList.remove("playing");
     this.show(
-      `<div class="panel" style="max-width:550px"><span class="tiny">${won ? "TRANSMISSION RECEIVED" : extracted ? "EVACUATION CONFIRMED" : "SIGNAL LOST"}</span><h2>${won ? "You survived the night." : extracted ? "Live to fight again." : "The forest remembers."}</h2><p>${g.player.hero.name} · ${STAGES[g.world.stage].name} · ${g.mode.name}</p><div class="result-stats"><div><strong>${g.kills}</strong><small>ELIMINATIONS</small></div><div><strong>${clock(g.time)}</strong><small>SURVIVED</small></div><div><strong>+${Math.floor(g.runGold)}</strong><small>GOLD BANKED</small></div></div><p class="blackbox">${g.blackbox || ""}</p>${g.rescue ? `<p class="muted">Survivors evacuated this run: <b>${g.rescue.delivered}</b> · Evac Center shelters ${g.save.data.evac?.rescued || 0} · Scrap ${g.save.data.evac?.scrap || 0}</p>` : ""}<div class="menu-actions"><button class="primary" id="retry">DEPLOY AGAIN →</button><button id="to-evac">EVACUATION CENTER</button><button id="home">MAIN MENU</button></div><p>Created by Georgia Rachel · ${g.save.available ? "Progress saved on this device." : "Browser storage unavailable. Keep this tab open to retain progress."}</p></div>`,
+      `<div class="panel" style="max-width:550px"><span class="tiny">${won ? "TRANSMISSION RECEIVED" : extracted ? "EVACUATION CONFIRMED" : "SIGNAL LOST"}</span><h2>${won ? "You survived the night." : extracted ? "Live to fight again." : "The forest remembers."}</h2><p>${g.player.hero.name} · ${STAGES[g.world.stage].name} · ${g.mode.name}</p><div class="result-stats"><div><strong>${g.kills}</strong><small>ELIMINATIONS</small></div><div><strong>${clock(g.time)}</strong><small>SURVIVED</small></div><div><strong>+${Math.floor(g.runGold)}</strong><small>GOLD BANKED</small></div></div><p class="blackbox">${g.blackbox || ""}</p>${g.rescue ? `<p class="muted">Survivors evacuated this run: <b>${g.rescue.delivered}</b> · Evac Center shelters ${g.save.data.evac?.rescued || 0} · Scrap ${g.save.data.evac?.scrap || 0}</p>` : ""}<div class="menu-actions">${this.session && this.session.phase === "lobby" ? '<button class="primary" id="to-lobby">BACK TO SQUAD LOBBY →</button>' : ""}<button class="${this.session && this.session.phase === "lobby" ? "" : "primary"}" id="retry">DEPLOY AGAIN →</button><button id="to-evac">EVACUATION CENTER</button><button id="home">MAIN MENU</button></div><p>Created by Georgia Rachel · ${g.save.available ? "Progress saved on this device." : "Browser storage unavailable. Keep this tab open to retain progress."}</p></div>`,
     );
     this.overlay.querySelector("#retry").onclick = () => this.select();
+    this.overlay.querySelector("#to-lobby")?.addEventListener("click", () => this.lobby());
     this.overlay.querySelector("#to-evac").onclick = () => this.evacCenter();
     this.overlay.querySelector("#home").onclick = () => this.menu();
   }
@@ -684,9 +794,28 @@ export class UI {
     for (const c2 of g.rescue?.civilians || []) if (c2.state === "following") dot(c2.x, c2.y, "#ffd166", 1.5);
     const blink = ((performance.now() / 300) | 0) % 2;
     for (const m of g.rescue?.markers() || []) if (blink || m.kind === "evac") dot(m.x, m.y, m.color, 3);
+    for (const m of g.members || []) if (m.player !== p && !m.player.dead) dot(m.player.x, m.player.y, m.player.downed ? (blink ? "#ff7a6a" : "#ffffff") : TEAM_COLORS[m.slot % 4], 2.5);
     dot(p.x, p.y, "#ffffff", 2);
     ctx.strokeStyle = "#a3e635";
     ctx.strokeRect(0.5, 0.5, c.width - 1, c.height - 1);
+  }
+  /** v3.2: teammates' health under your own (co-op only). */
+  teamHud() {
+    const g = this.game,
+      el = document.querySelector("#team-hud");
+    if (!el) return;
+    const mates = (g.members || []).filter((m) => m !== g.local);
+    el.hidden = !mates.length;
+    if (!mates.length) return;
+    const html = mates
+      .map((m) => {
+        const p = m.player,
+          k = Math.max(0, p.hp / p.maxHp),
+          tag = m.gone ? "LEFT" : p.dead ? "FALLEN" : p.downed ? `DOWN ${Math.ceil(p.downTime)}s` : `${Math.ceil(p.hp)}`;
+        return `<div class="mate ${p.downed ? "down" : ""} ${p.dead ? "dead" : ""}"><b style="color:${TEAM_COLORS[m.slot % 4]}">${m.name}</b><span class="bar"><i style="width:${p.dead ? 0 : Math.round(k * 100)}%"></i></span><small>${tag}</small></div>`;
+      })
+      .join("");
+    if (html !== this.lastTeam) el.innerHTML = this.lastTeam = html;
   }
   /** Compact equipment row under the HP bar. Rebuilt only when its visible content changes. */
   gearSlots(p) {
@@ -758,6 +887,7 @@ export class UI {
     }
     this.gearSlots(p);
     this.minimap();
+    this.teamHud();
     const bosses = g.enemies.pool.filter((e) => e.active && (e.boss || e.half)),
       el = document.querySelector("#boss-hud");
     el.hidden = !bosses.length;
@@ -778,7 +908,7 @@ export class UI {
     document.querySelector("#interact").textContent =
       `[F] Activate portal · ${p.keys} keys`;
     document.querySelector("#mission-info").textContent =
-      `${STAGES[g.world.stage].name} · RUN ${clock(g.time)} · ${g.time >= g.mode.duration ? "FINAL BOSS" : "NEXT BOSS " + clock(g.director.nextSpawn)}${p.fireBuff > 0 ? " · RAPID FIRE" : ""}${p.immunity > 0 ? " · IMMUNE" : ""}${g.multiplayer?.connected ? " · " + g.multiplayer.statusLabel() : ""}`;
+      `${STAGES[g.world.stage].name} · RUN ${clock(g.time)} · ${g.time >= g.mode.duration ? "FINAL BOSS" : "NEXT BOSS " + clock(g.director.nextSpawn)}${p.fireBuff > 0 ? " · RAPID FIRE" : ""}${p.immunity > 0 ? " · IMMUNE" : ""}${g.net ? " · " + g.net.statusLabel() : ""}`;
     let dash = document.querySelector("#dash");
     dash.textContent =
       p.dashCooldown > 0 ? Math.ceil(p.dashCooldown) + "s" : "Dash";

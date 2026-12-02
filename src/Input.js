@@ -27,12 +27,12 @@ export class Input {
     );
     window.addEventListener("blur", () => {
       this.clear();
-      if (game.state === "playing") game.togglePause();
+      if (game.state === "playing") game.togglePause(true);
     });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         this.clear();
-        if (game.state === "playing") game.togglePause();
+        if (game.state === "playing") game.togglePause(true);
       }
     });
     let stick = document.querySelector("#joystick"),

@@ -17,7 +17,8 @@ export class BotManager {
     this.rand = rand;
     const p = game.player,
       evac = game.save?.data?.evac?.facilities || {},
-      pool = HEROES.filter((h) => h.id !== p.hero.id);
+      taken = new Set((game.members || [{ player: p }]).map((m) => m.player.hero.id)),
+      pool = HEROES.filter((h) => !taken.has(h.id));
     for (let i = pool.length - 1; i > 0; i--) {
       const j = (rand() * (i + 1)) | 0;
       [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -164,7 +165,9 @@ export class BotManager {
       if (b.downed) {
         b.downTime -= dt;
         // the survivor can revive a downed bot by standing next to it
-        if (!p.downed && Math.hypot(p.x - b.x, p.y - b.y) < 26) {
+        // (v3.2: any squad member standing next to it)
+        const helper = (g.members ? g.members.map((m) => m.player) : [p]).find((q) => !q.downed && !q.dead && Math.hypot(q.x - b.x, q.y - b.y) < 26);
+        if (helper) {
           b.revive += dt;
           if (b.revive >= REVIVE_TIME) this.reviveBot(b);
         } else if (!this.list.some((o) => o.reviveBy === b)) b.revive = Math.max(0, b.revive - dt);
