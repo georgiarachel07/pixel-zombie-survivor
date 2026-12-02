@@ -1,4 +1,4 @@
-import { BOSS_SCHEDULE, rollPotion } from "./data.js?v=2.3.0";
+import { BOSS_SCHEDULE, rollPotion } from "./data.js?v=2.4.0";
 // This clock deliberately uses elapsed simulation time, never mode.pace or the countdown display.
 export class BossDirector {
   constructor(game) {

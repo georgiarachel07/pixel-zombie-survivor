@@ -1163,3 +1163,66 @@ a {
     grid-template-columns: 1fr;
   }
 }
+
+/* v2.4 · Field Journal + settings */
+.journal {
+  max-width: 820px;
+}
+.journal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  max-height: 58vh;
+  overflow: auto;
+  padding-right: 4px;
+}
+.journal-card {
+  border: 1px solid var(--line);
+  background: #0d1915;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+}
+.journal-card.boss {
+  border-color: #5a4a2e;
+}
+.journal-card canvas {
+  align-self: center;
+  image-rendering: pixelated;
+  width: 108px;
+  height: auto;
+}
+.journal-card small {
+  color: var(--muted);
+}
+.journal-card .tip {
+  color: var(--mint);
+}
+.journal-card.locked b {
+  color: #5d6a5f;
+}
+.settings .slider,
+.settings .toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--muted);
+}
+.settings .slider input {
+  flex: 1 1 100%;
+  accent-color: var(--amber);
+}
+.settings .toggle input {
+  accent-color: var(--amber);
+  width: 16px;
+  height: 16px;
+}
+.select-row label:has(#difficulty) select {
+  min-width: 110px;
+}

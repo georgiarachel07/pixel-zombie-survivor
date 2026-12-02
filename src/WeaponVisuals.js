@@ -166,6 +166,20 @@ export function drawRobot(ctx, kind, r, x, y, time) {
     R(x + 1 + facing * 2, y - 3, 2, 1, trim);
     R(x - 1, y - 12, 2, 4, "#5c6f79");
     R(x - 2, y - 13, 4, 2, trim);
+    if (r.tool === "chainsaw") {
+      // Mirror mount: the assistant wields the player's chainsaw, thrusting it while grinding.
+      const thrust = r.swing >= 0 ? Math.sin(Math.PI * r.swing) * 6 : 0;
+      ctx.save();
+      ctx.translate(x + facing * 5, y - 1);
+      ctx.rotate(r.angle || 0);
+      if (Math.cos(r.angle || 0) < 0) ctx.scale(1, -1);
+      R(0, -1, 4, 3, "#5c6f79");
+      ctx.translate(3 + thrust, 0);
+      ctx.scale(0.8, 0.8);
+      drawChainsaw(ctx, r.evolved ? 26 : 20, time, r.swing >= 0);
+      ctx.restore();
+      return;
+    }
     // blade arm: rotates with the swing progress
     const base = r.angle || 0,
       sweep = r.swing >= 0 ? base - 0.9 + 1.8 * r.swing : base + 0.6 * facing,
@@ -203,4 +217,56 @@ export function drawRobot(ctx, kind, r, x, y, time) {
     }
     ctx.restore();
   }
+}
+
+/**
+ * v2.4 pixel chainsaw, drawn along +x from the grip at (0,0). `reach` extends the guide bar; `cutting`
+ * adds engine shake, sparks and exhaust. Chain teeth scroll along the bar with time.
+ */
+export function drawChainsaw(ctx, reach, time, cutting = false) {
+  const R = (a, b, w, h, c) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(a, b, w, h);
+  };
+  const shake = cutting ? (((time * 60) | 0) % 2) - 0.5 : 0,
+    bar = Math.max(14, reach);
+  ctx.save();
+  ctx.translate(0, shake);
+  // rear handle + engine housing
+  R(-6, -5, 5, 10, "#2b2620");
+  R(-5, -4, 3, 8, "#4a4236");
+  R(-1, -6, 13, 12, "#1c1a16");
+  R(0, -5, 11, 10, "#d8862e");
+  R(0, -5, 11, 2, "#f2b45a");
+  R(2, -1, 7, 3, "#2e2a24");
+  R(3, 0, 1, 1, "#6b665c");
+  R(5, 0, 1, 1, "#6b665c");
+  R(7, 0, 1, 1, "#6b665c");
+  // top handle (front grip)
+  R(2, -9, 8, 2, "#2b2620");
+  R(2, -9, 2, 4, "#2b2620");
+  R(8, -9, 2, 4, "#2b2620");
+  // guide bar
+  R(11, -3, bar, 6, "#2a2f33");
+  R(11, -2, bar - 1, 4, "#9aa7ad");
+  R(11 + bar - 2, -2, 3, 4, "#9aa7ad");
+  R(13, -1, bar - 6, 1, "#d7e2e6");
+  // chain teeth scroll: top edge forward, bottom edge back
+  const off = ((time * (cutting ? 60 : 18)) | 0) % 4;
+  for (let k = off; k < bar; k += 4) {
+    R(11 + k, -4, 2, 1, "#e9eef0");
+    R(11 + bar - k, 3, 2, 1, "#c4cdd1");
+  }
+  R(11 + bar, -1, 2, 2, "#e9eef0");
+  if (cutting) {
+    // sparks off the tip and an exhaust puff from the engine
+    const f = (time * 30) | 0;
+    for (let i = 0; i < 4; i++) {
+      const s = (f + i * 7) % 9;
+      R(11 + bar + 1 + s, -4 + ((i * 5 + f) % 9), 2, 1, i % 2 ? "#ffd27a" : "#fff4c8");
+    }
+    const puff = f % 6;
+    R(-4 - puff, -8 - puff, 3, 3, "#7d786c88");
+  }
+  ctx.restore();
 }

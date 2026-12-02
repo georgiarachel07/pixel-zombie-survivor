@@ -1,4 +1,4 @@
-import { GEAR, POTIONS } from "./data.js?v=2.3.0";
+import { GEAR, POTIONS } from "./data.js?v=2.4.0";
 export class Player {
   constructor(hero, meta) {
     this.hero = hero;
@@ -166,6 +166,7 @@ export class Player {
       this.invulnerable = 0.25;
       return;
     }
+    amount *= game.difficulty?.damage || 1;
     const taken = Math.max(1, (amount - this.armor) * (1 - this.damageReduction));
     this.hp = Math.max(0, this.hp - taken);
     this.invulnerable = 0.65;

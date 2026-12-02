@@ -28,6 +28,12 @@ import * as warpOut from "../vendor/pixelfx/src/fx/scifi/warp-out.js";
 import * as haste from "../vendor/pixelfx/src/fx/status/haste.js";
 import * as rage from "../vendor/pixelfx/src/fx/status/rage.js";
 import * as portal from "../vendor/pixelfx/src/fx/arcane/portal.js";
+import * as rain from "../vendor/pixelfx/src/fx/weather/rain.js";
+import * as groundSlam from "../vendor/pixelfx/src/fx/impacts/ground-slam.js";
+import * as hitSpark from "../vendor/pixelfx/src/fx/impacts/hit-spark.js";
+import * as bluntHit from "../vendor/pixelfx/src/fx/impacts/blunt-hit.js";
+import * as quake from "../vendor/pixelfx/src/fx/nature/quake.js";
+const TOXIC = ["#16240e", "#2f4a16", "#5a8a24", "#8fc23a", "#c6ef6a", "#efffb0", "#ffffff"];
 
 const MODULES = { explosion, lightning, holy, dissolve, impact, tornado };
 
@@ -74,9 +80,28 @@ export const BAKE_SPECS = {
   haste: { mod: haste, fps: 12, scale: 0.42 },
   rage: { mod: rage, fps: 12, scale: 0.42 },
   portal: { mod: portal, fps: 10, scale: 0.36 },
+  // v2.4 boss impacts
+  "ground-slam": {
+    mod: groundSlam,
+    fps: 15,
+    scale: 0.5,
+    maxDuration: 1.6,
+    opts: (v) => (v === "toxic" ? { palette: TOXIC } : {}),
+  },
+  "hit-spark": { mod: hitSpark, fps: 20, scale: 0.42 },
+  "blunt-hit": { mod: bluntHit, fps: 15, scale: 0.45 },
+  quake: { mod: quake, fps: 15, scale: 0.5, maxDuration: 1.5 },
+  // Screen-space weather: 2 s of the rain loop (24 frames) is enough to tile seamlessly enough.
+  rain: {
+    mod: rain,
+    fps: 12,
+    scale: 1,
+    maxDuration: 2,
+    opts: (v) => ({ density: v === "storm" ? 1.6 : 1 }),
+  },
 };
 
-const PAD = 24;
+export const PAD = 24;
 const BAKED = new Map();
 const canBake = () =>
   typeof document !== "undefined" &&
@@ -163,17 +188,19 @@ export function drawBakedFrame(ctx, b, t, x, y, o = {}) {
 }
 
 /** Bake a few heavy effects ahead of time while the menu is idle. */
-export function prewarm(keys) {
-  if (!canBake()) return;
-  const queue = keys.filter((k) => !BAKED.has(k));
-  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 30));
+export function prewarm(keys, onProgress = () => {}) {
+  if (!canBake()) return onProgress(1, 1);
+  const queue = keys.filter((k) => !BAKED.has(k)),
+    total = queue.length || 1;
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 16));
   const step = () => {
     const k = queue.shift();
-    if (!k) return;
+    if (!k) return onProgress(total, total);
     baked(k);
-    idle(step);
+    onProgress(total - queue.length, total);
+    idle(step, { timeout: 60 });
   };
-  idle(step);
+  idle(step, { timeout: 60 });
 }
 
 /** Rotation that points the PixelFX sword crescent (which faces up-right of its origin) along `angle`. */
@@ -197,6 +224,13 @@ export const PREWARM_KEYS = [
   "butterfly",
   "flying-skull",
   "eyeball",
+  "ground-slam",
+  "ground-slam:toxic",
+  "hit-spark",
+  "blunt-hit",
+  "quake",
+  "rain:light",
+  "rain:storm",
 ];
 
 export class FXManager {
@@ -214,9 +248,17 @@ export class FXManager {
     this.canvas.height = 320;
     this.ctx = this.canvas.getContext("2d");
     this.image = this.ctx.createImageData(320, 320);
-    this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.systemReduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.settings = null;
     this.cursor = 0;
     this.bolts = Array.from({ length: 12 }, () => ({ life: 0 }));
+  }
+  /** Reduced effects: the OS preference or the in-game setting. */
+  get reduced() {
+    return this.systemReduced || !!this.settings?.reduced;
+  }
+  set reduced(v) {
+    this.systemReduced = v;
   }
   emit(type, x, y, vx = 0, vy = 0, priority = false) {
     // Live (un-baked) effects are capped; priority effects evict the oldest instead of being dropped.

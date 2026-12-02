@@ -1,20 +1,21 @@
-import { Player } from "./Player.js?v=2.3.0";
-import { EnemyManager } from "./EnemyManager.js?v=2.3.0";
-import { WeaponSystem } from "./WeaponSystem.js?v=2.3.0";
-import { PickupManager } from "./PickupManager.js?v=2.3.0";
-import { FXManager } from "./FXManager.js?v=2.3.0";
-import { World } from "./World.js?v=2.3.0";
-import { Save } from "./Save.js?v=2.3.0";
-import { UI } from "./UI.js?v=2.3.0";
-import { AudioManager } from "./Audio.js?v=2.3.0";
-import { Input } from "./Input.js?v=2.3.0";
-import { ClassSkills } from "./ClassSkills.js?v=2.3.0";
-import { BossDirector } from "./BossDirector.js?v=2.3.0";
-import { drawHero, drawSprite } from "./Sprites.js?v=2.3.0";
-import { HEROES, MODES, PORTAL_ROUTE } from "./data.js?v=2.3.0";
-import { AmbientManager } from "./AmbientManager.js?v=2.3.0";
-import { Multiplayer } from "./Multiplayer.js?v=2.3.0";
-import { prewarm, PREWARM_KEYS } from "./FXManager.js?v=2.3.0";
+import { Player } from "./Player.js?v=2.4.0";
+import { EnemyManager } from "./EnemyManager.js?v=2.4.0";
+import { WeaponSystem } from "./WeaponSystem.js?v=2.4.0";
+import { PickupManager } from "./PickupManager.js?v=2.4.0";
+import { FXManager } from "./FXManager.js?v=2.4.0";
+import { World } from "./World.js?v=2.4.0";
+import { Save } from "./Save.js?v=2.4.0";
+import { UI } from "./UI.js?v=2.4.0";
+import { AudioManager } from "./Audio.js?v=2.4.0";
+import { Input } from "./Input.js?v=2.4.0";
+import { ClassSkills } from "./ClassSkills.js?v=2.4.0";
+import { BossDirector } from "./BossDirector.js?v=2.4.0";
+import { drawHero, drawSprite } from "./Sprites.js?v=2.4.0";
+import { HEROES, MODES, PORTAL_ROUTE, DIFFICULTY } from "./data.js?v=2.4.0";
+import { AmbientManager } from "./AmbientManager.js?v=2.4.0";
+import { Multiplayer } from "./Multiplayer.js?v=2.4.0";
+import { Weather } from "./Weather.js?v=2.4.0";
+import { prewarm, PREWARM_KEYS } from "./FXManager.js?v=2.4.0";
 
 export class Game {
   constructor() {
@@ -28,6 +29,7 @@ export class Game {
     this.audio = new AudioManager(this.save);
     this.input = new Input(this);
     this.fx = new FXManager();
+    this.fx.settings = this.save.data.settings;
     this.world = new World("forest");
     this.ui = new UI(this);
     this.expanded = false;
@@ -42,8 +44,19 @@ export class Game {
     this.errors = [];
     this.multiplayer = new Multiplayer(this);
     this.ui.menu();
-    // Bake PixelFX animations during idle time so the first potion/robot/portal never hitches.
-    prewarm(PREWARM_KEYS);
+    // Loading screen: bake PixelFX animations behind a progress bar so the first potion/robot/portal
+    // never hitches. The splash also hides after 6 s no matter what, so the menu is never blocked.
+    const splash = document.querySelector("#splash"),
+      bar = splash?.querySelector("i"),
+      hide = () => splash?.classList.add("is-gone");
+    setTimeout(hide, 6000);
+    prewarm(PREWARM_KEYS, (done, total) => {
+      if (bar) bar.style.width = `${Math.round((100 * done) / total)}%`;
+      if (done >= total) setTimeout(hide, 250);
+    });
+    // Installable/offline play: register the service worker on https or localhost only.
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost"))
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
     // Browsers require a gesture before audio; the menu theme starts on the first click or key press.
     const wake = () => {
       if (this.audio.music) this.audio.unlock().catch(() => {});
@@ -70,12 +83,14 @@ export class Game {
       return;
     this.modeId = modeId;
     this.mode = MODES[modeId];
+    this.difficulty = DIFFICULTY[this.save.data.settings.difficulty] || DIFFICULTY.normal;
     this.player = new Player(hero, this.save.data.shop);
     this.world = new World(stage);
     const spawn = this.world.safePoint(2048, 2048, this.player.radius);
     this.player.x = spawn.x;
     this.player.y = spawn.y;
     this.fx = new FXManager();
+    this.fx.settings = this.save.data.settings;
     this.enemies = new EnemyManager(this);
     this.pickups = new PickupManager(this);
     this.weapons = new WeaponSystem(this);
@@ -83,6 +98,7 @@ export class Game {
     this.skills = new ClassSkills(this);
     this.director = new BossDirector(this);
     this.ambient = new AmbientManager(this);
+    this.weather = new Weather(this);
     this.audio.setTrack("stage");
     this.fx.play("warp-in", spawn.x, spawn.y, { priority: true });
     this.kills = 0;
@@ -114,6 +130,7 @@ export class Game {
       const point = this.world.safePoint(2048, 2048, this.player.radius);
       this.player.x = point.x; this.player.y = point.y;
       this.ambient?.reset();
+      this.weather?.onStage();
       this.toast(`PORTAL TRANSIT · ${next.toUpperCase()}`, 3);
     }
     // Stage transition: white-out flash, warp-in beam at the arrival point.
@@ -145,7 +162,7 @@ export class Game {
     this.banked = true;
     this.state = "ended";
     this.input.clear();
-    this.runGold = Math.floor(this.runGold + (won ? 100 * this.mode.mult : 0));
+    this.runGold = Math.floor((this.runGold + (won ? 100 * this.mode.mult : 0)) * (this.difficulty?.gold || 1));
     this.save.bank(this.runGold, this.kills);
     this.audio.suspended = false;
     this.audio.setBoss(false);
@@ -166,6 +183,7 @@ export class Game {
     if (this.state !== "playing") return;
     this.pickups.update(dt);
     this.ambient.update(dt);
+    this.weather.update(dt);
     if (this.state !== "playing") return;
     this.fx.update(dt);
     if (this.player.xp >= this.player.need) {
@@ -235,7 +253,7 @@ export class Game {
           : 1800,
       cy = ambient ? 1850 : p ? p.y - h / 2 : 1850;
     ctx.save();
-    let shake = this.fx.reduced ? 0 : this.fx.shake;
+    let shake = this.fx.reduced || this.save.data.settings.shake === false ? 0 : this.fx.shake;
     if (shake > 0) {
       ctx.translate(
         (Math.random() - 0.5) * shake,
@@ -243,6 +261,7 @@ export class Game {
       );
     }
     this.world.draw(ctx, cx, cy, w, h, this.ambientTime);
+    if (!ambient && p) this.weather?.drawGround(ctx, cx, cy, w, h);
     if (!ambient && p) {
       this.pickups.draw(ctx, cx, cy, this.ambientTime, w, h);
       this.fx.drawPlayed(ctx, cx, cy, true);
@@ -322,6 +341,7 @@ export class Game {
       for (let i = 0; i < 5; i++) ctx.fillRect(430 + i * 18, 210 - i * 4, 3, 1);
     }
     this.world.drawAtmosphere(ctx, cx, cy, w, h, this.ambientTime);
+    if (!ambient && p) this.weather?.drawOverlay(ctx, w, h, this.ambientTime);
     const v = ctx.createRadialGradient(
       w / 2,
       h / 2,
@@ -357,6 +377,7 @@ Object.defineProperty(window, "deadwoodDiagnostics", {
     gear: game.player ? { ...game.player.gear } : null,
     buffs: game.player ? { ...game.player.buffs } : null,
     critters: game.ambient?.count || 0,
+    weather: game.weather ? { kind: game.weather.kind, intensity: +game.weather.intensity.toFixed(2) } : null,
     coop: game.multiplayer?.statusLabel(),
     weapons:
       game.weapons?.weapons.map((w) => ({

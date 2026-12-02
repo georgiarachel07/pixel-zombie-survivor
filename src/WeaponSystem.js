@@ -1,7 +1,7 @@
-import { WEAPONS, PASSIVES } from "./data.js?v=2.3.0";
-import { inArc, inThrust } from "./Combat.js?v=2.3.0";
-import { drawHeldWeapon, drawRobot } from "./WeaponVisuals.js?v=2.3.0";
-import { SLASH_FACING } from "./FXManager.js?v=2.3.0";
+import { WEAPONS, PASSIVES } from "./data.js?v=2.4.0";
+import { inArc, inThrust } from "./Combat.js?v=2.4.0";
+import { drawHeldWeapon, drawRobot, drawChainsaw } from "./WeaponVisuals.js?v=2.4.0";
+import { SLASH_FACING } from "./FXManager.js?v=2.4.0";
 export class WeaponSystem {
   constructor(game) {
     this.game = game;
@@ -496,8 +496,10 @@ export class WeaponSystem {
         } else {
           const t = D.target?.active ? D.target : null,
             angle = t ? Math.atan2(t.y - r.y, t.x - r.x) : D.angle;
-          this.robotStrike(r, D.w, angle, D.damage, D.reach);
-          if (D.w.evolved) r.combo = { at: 0.16, w: D.w, angle: angle + Math.PI * 0.15, damage: D.damage * 0.8, reach: D.reach };
+          r.tool = D.tool || "blade";
+          if (r.tool === "chainsaw") this.robotGrind(r, D.w, angle, D.damage);
+          else this.robotStrike(r, D.w, angle, D.damage, D.reach);
+          if (D.w.evolved && r.tool !== "chainsaw") r.combo = { at: 0.16, w: D.w, angle: angle + Math.PI * 0.15, damage: D.damage * 0.8, reach: D.reach };
           r.dash = null;
         }
         continue;
@@ -506,6 +508,16 @@ export class WeaponSystem {
         const c = r.combo;
         r.combo = null;
         this.robotStrike(r, c.w, c.angle, c.damage, c.reach);
+      }
+      if (r.grind && (r.grind.gap -= dt) <= 0) {
+        const G = r.grind,
+          t = g.enemies.hash.nearest(r.x, r.y, 80),
+          angle = t ? Math.atan2(t.y - r.y, t.x - r.x) : G.angle;
+        r.angle = angle;
+        this.beginMelee({ id: "chainsaw", level: G.level, evolved: false }, angle, G.damage, 40, r);
+        g.fx.burst(r.x + Math.cos(angle) * 22, r.y + Math.sin(angle) * 22, "#ffd27a", 3);
+        G.gap = 0.16;
+        if (--G.left <= 0) r.grind = null;
       }
       if (r.burst && (r.burst.gap -= dt) <= 0) {
         const B = r.burst,
@@ -527,7 +539,8 @@ export class WeaponSystem {
         k = 1 - Math.exp(-7 * dt);
       r.x += (hx - r.x) * k;
       r.y += (hy - r.y) * k;
-      if (kind === "sword" && r.swing < 0) r.angle = p.aimAngle;
+      if (kind === "sword" && r.swing < 0 && !r.grind) r.angle = p.aimAngle;
+      if (kind === "sword" && !this.weapons.some((x) => x.id === "chainsaw" && !x.disabled)) r.tool = "blade";
     }
   }
   robotStrike(r, w, angle, damage, reach) {
@@ -541,6 +554,23 @@ export class WeaponSystem {
       angle: angle - SLASH_FACING,
       scale: reach / 46,
     });
+    g.audio.effect("slash");
+  }
+  /** The sword-bot's mirror mount: alternates its blade with the player's chainsaw while one is owned. */
+  mountTool(r) {
+    const saw = this.weapons.find((x) => x.id === "chainsaw" && !x.disabled);
+    if (!saw) return "blade";
+    r.mountToggle = !r.mountToggle;
+    return r.mountToggle ? "chainsaw" : "blade";
+  }
+  robotGrind(r, w, angle, damage) {
+    const g = this.game,
+      saw = this.weapons.find((x) => x.id === "chainsaw" && !x.disabled);
+    r.angle = angle;
+    r.swing = 0;
+    r.swingTime = 0.5;
+    // Three quick grinding thrusts that inherit the chainsaw's bleed, scaled by the robot's level.
+    r.grind = { left: 3, gap: 0, angle, damage: damage * 0.55, level: saw ? saw.level : 1 };
     g.audio.effect("slash");
   }
   robotSwing(w, damage, reach) {
@@ -562,6 +592,7 @@ export class WeaponSystem {
       reach,
       target: t,
       angle: a,
+      tool: this.mountTool(r),
     };
   }
   robotFire(w, damage) {
@@ -624,13 +655,13 @@ export class WeaponSystem {
       ctx.translate(a.x - cx, a.y - cy);
       ctx.rotate(a.angle);
       ctx.strokeStyle = a.color + "88";
-      ctx.lineWidth = a.id === "chainsaw" ? 7 : 3;
+      ctx.lineWidth = 3;
       let t = a.age / a.duration;
       if (a.kind === "arc") {
         ctx.beginPath();
         ctx.arc(0, 0, a.reach * 0.85, -a.width / 2, -a.width / 2 + a.width * t);
         ctx.stroke();
-      } else {
+      } else if (a.id !== "chainsaw") {
         ctx.fillStyle = a.color + "55";
         ctx.fillRect(
           6,
@@ -651,6 +682,12 @@ export class WeaponSystem {
         ctx.fillStyle = "#e1eee5";
         for (let prong = -8; prong <= 8; prong += 8) ctx.fillRect(reach, prong, 14, 3);
         ctx.fillStyle = "#99aab0"; ctx.fillRect(reach + 10, -10, 3, 20);
+      } else if (a.id === "chainsaw" && a.owner === p) {
+        // v2.4 pixel chainsaw model; the robot's mounted saw is drawn by drawRobot instead.
+        const reach = a.reach * (0.55 + 0.35 * Math.sin(Math.PI * Math.min(0.95, t + 0.15)));
+        if (Math.cos(a.angle) < 0) ctx.scale(1, -1);
+        ctx.translate(6, 0);
+        drawChainsaw(ctx, reach - 12, time, a.hitCount > 0 || t < 0.6);
       } else if (a.id === "slash") {
         const sweep = -a.width / 2 + a.width * t;
         ctx.save(); ctx.rotate(sweep); ctx.fillStyle = "#63747e"; ctx.fillRect(5, -5, a.reach, 10); ctx.fillStyle = "#dce9e6"; ctx.fillRect(12, -3, a.reach - 9, 6); ctx.fillStyle = "#ffffff"; ctx.fillRect(18, -2, a.reach - 24, 2); ctx.restore();

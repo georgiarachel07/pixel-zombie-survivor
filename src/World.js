@@ -1,13 +1,39 @@
-import { segmentRect } from "./Combat.js?v=2.3.0";
-import { baked, drawBakedFrame } from "./FXManager.js?v=2.3.0";
+import { segmentRect } from "./Combat.js?v=2.4.0";
+import { baked, drawBakedFrame } from "./FXManager.js?v=2.4.0";
 // Deterministic per-cell noise for stage layout (same city every run, no Math.random in build()).
 const hash2 = (x, y) => Math.abs(Math.sin(x * 127.1 + y * 311.7) * 43758.5453) % 1;
 export const CITY_ROADS = [1088, 1568, 2048, 2528, 3008];
 export const CITY_ROAD_W = 96;
 export const SAFE_RADIUS = 260;
+const CELL = 128,
+  COLS = 32; // 4096 / 128
+/** Small seeded PRNG (mulberry32) so a run's random props are stable for that run. */
+export function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// Per-stage procedural props: solid [kind, w, h, hp?] entries and walk-over decor kinds.
+export const PROPS = {
+  forest: { count: 34, solid: [["tree", 16, 13], ["tree", 16, 13], ["rock", 25, 19], ["stone", 12, 9]], decor: ["grass", "grass", "flower", "pebbles"], decorCount: 260 },
+  dungeon: { count: 14, solid: [["pillar", 22, 22], ["ruin", 30, 14, 90], ["stone", 12, 9]], decor: ["crack", "pebbles", "bones"], decorCount: 170 },
+  graveyard: { count: 22, solid: [["deadtree", 14, 12], ["stone", 12, 9], ["ruin", 30, 14, 90], ["rock", 24, 18]], decor: ["grass", "bones", "pebbles", "crack"], decorCount: 220 },
+  volcano: { count: 18, solid: [["basalt", 32, 24], ["rock", 24, 18], ["stone", 12, 9]], decor: ["crack", "pebbles", "ember"], decorCount: 180 },
+  base: { count: 12, solid: [["stone", 12, 9], ["ruin", 30, 14, 90], ["crate", 24, 24, 85]], decor: ["crack", "pebbles"], decorCount: 140 },
+  city: { count: 22, solid: [["deadtree", 14, 12], ["stone", 12, 9], ["ruin", 30, 14, 90], ["rock", 22, 16]], decor: ["grass", "crack", "pebbles", "bones"], decorCount: 200 },
+};
 export class World {
-  constructor(stage) {
+  constructor(stage, seed = (Math.random() * 2 ** 31) | 0) {
     this.stage = stage;
+    this.seed = seed;
+    this.grid = Array.from({ length: COLS * COLS }, () => []);
+    this.portals = [];
+    this.decor = [];
     this.size = 4096;
     this.obstacles = [];
     this.lava = [];
@@ -32,11 +58,110 @@ export class World {
       this.queue = new Int32Array(n);
       this.bakeNavigation();
     }
+    this.scatterProps();
   }
   add(kind, x, y, w, h, hp = Infinity) {
     const o = { kind, x, y, w, h, hp, maxHp: hp, active: true };
     this.obstacles.push(o);
+    if (kind === "portal") this.portals.push(o);
+    this.cellsOf(o.x, o.y, o.x + o.w, o.y + o.h, (cell) => this.grid[cell].push(o));
     return o;
+  }
+  cellsOf(x0, y0, x1, y1, fn) {
+    const c0 = Math.max(0, Math.floor(x0 / CELL)),
+      c1 = Math.min(COLS - 1, Math.floor(x1 / CELL)),
+      r0 = Math.max(0, Math.floor(y0 / CELL)),
+      r1 = Math.min(COLS - 1, Math.floor(y1 / CELL));
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) fn(c + r * COLS);
+  }
+  /** Visit each active obstacle overlapping a box once (spatial grid; keeps collision O(nearby)). */
+  query(x0, y0, x1, y1, fn) {
+    const stamp = (this.stamp = (this.stamp || 0) + 1);
+    let stop = false;
+    this.cellsOf(x0, y0, x1, y1, (cell) => {
+      if (stop) return;
+      for (const o of this.grid[cell]) {
+        if (o.seen === stamp || !o.active) continue;
+        o.seen = stamp;
+        if (fn(o) === true) {
+          stop = true;
+          return;
+        }
+      }
+    });
+  }
+  removeObstacle(o) {
+    o.active = false;
+    const i = this.obstacles.indexOf(o);
+    if (i >= 0) this.obstacles.splice(i, 1);
+    this.cellsOf(o.x, o.y, o.x + o.w, o.y + o.h, (cell) => {
+      const list = this.grid[cell],
+        j = list.indexOf(o);
+      if (j >= 0) list.splice(j, 1);
+    });
+  }
+  reachableMask() {
+    if (!this.flow) return null;
+    this.bakeNavigation();
+    this.flowCell = -1;
+    this.flowClock = 0;
+    this.updateFlow({ x: 2048, y: 2048 }, 1);
+    return Uint8Array.from(this.flow, (v) => (v >= 0 ? 1 : 0));
+  }
+  /**
+   * Seeded random props (solid rocks/trees/stones/ruins and walk-over decor). Never placed in safe zones,
+   * on roads, bridges, lava or graves; any prop that would cut off previously reachable ground is removed.
+   */
+  scatterProps() {
+    const spec = PROPS[this.stage];
+    if (!spec) return;
+    const rand = seeded(this.seed),
+      before = this.reachableMask(),
+      added = [];
+    const onRoad = (x, y, w, h) =>
+      this.roads.some((r) => x < r.x + r.w + 6 && x + w > r.x - 6 && y < r.y + r.h + 6 && y + h > r.y - 6);
+    const onBridge = (x, y, w, h) =>
+      this.bridges.some((b) => x < b.x + b.w + 10 && x + w > b.x - 10 && y < b.y + b.h + 10 && y + h > b.y - 10);
+    const free = (x, y, w, h, pad) => {
+      if (this.inSafeZone(x, y, w, h, 24) || onRoad(x, y, w, h) || onBridge(x, y, w, h)) return false;
+      if (this.inLava(x, y) || this.inLava(x + w, y + h) || this.inLava(x + w / 2, y + h / 2)) return false;
+      if (this.graves.some((g) => Math.abs(g.x - x - w / 2) < 30 && Math.abs(g.y - y) < 30)) return false;
+      let hit = false;
+      this.query(x - pad, y - pad, x + w + pad, y + h + pad, (o) => {
+        if (x - pad < o.x + o.w && x + w + pad > o.x && y - pad < o.y + o.h && y + h + pad > o.y) return (hit = true);
+      });
+      return !hit;
+    };
+    for (let i = 0, tries = 0; i < spec.count && tries < spec.count * 12; tries++) {
+      const [kind, w, h, hp] = spec.solid[(rand() * spec.solid.length) | 0],
+        x = 1150 + rand() * 1800,
+        y = 1150 + rand() * 1800;
+      if (!free(x, y, w, h, 26)) continue;
+      const o = this.add(kind, x, y, w, h, hp ?? Infinity);
+      o.prop = true;
+      o.seed = rand();
+      added.push(o);
+      i++;
+    }
+    if (before && added.length) {
+      // Remove the newest props until nothing that was reachable before has been sealed off.
+      for (let guard = 0; guard < added.length; guard++) {
+        const after = this.reachableMask();
+        let sealed = false;
+        for (let k = 0; k < after.length && !sealed; k++) if (before[k] && !after[k] && !this.solid[k]) sealed = true;
+        if (!sealed) break;
+        this.removeObstacle(added.pop());
+      }
+      this.bakeNavigation();
+      this.flowCell = -1;
+    }
+    for (let i = 0; i < spec.decorCount; i++) {
+      const x = 1100 + rand() * 1900,
+        y = 1100 + rand() * 1900;
+      if (this.inLava(x, y)) continue;
+      this.decor.push({ x, y, kind: spec.decor[(rand() * spec.decor.length) | 0], s: rand() });
+    }
+    this.decor.sort((a, b) => a.y - b.y);
   }
   build() {
     if (this.stage === "forest") {
@@ -219,16 +344,11 @@ export class World {
   }
   blocked(x, y, r = 0) {
     if (x < r || y < r || x > this.size - r || y > this.size - r) return true;
-    for (let o of this.obstacles)
-      if (
-        o.active && o.kind !== "portal" &&
-        x + r > o.x &&
-        x - r < o.x + o.w &&
-        y + r > o.y &&
-        y - r < o.y + o.h
-      )
-        return true;
-    return false;
+    let hit = false;
+    this.query(x - r, y - r, x + r, y + r, (o) => {
+      if (o.kind !== "portal" && x + r > o.x && x - r < o.x + o.w && y + r > o.y && y - r < o.y + o.h) return (hit = true);
+    });
+    return hit;
   }
   spawnPortalNear(p, g) {
     const existing = this.obstacles.find((o) => o.active && o.kind === "portal" && o.dynamic);
@@ -259,7 +379,7 @@ export class World {
       if (!this.blocked(e.x, y, e.radius)) e.y = y;
     }
     if (e.active && e.type)
-      for (let o of this.obstacles)
+      for (let o of this.portals)
         if (
           o.active &&
           o.kind === "portal" &&
@@ -358,12 +478,12 @@ export class World {
   }
   damageSegment(x0, y0, x1, y1, damage, g, r = 1, penetrate = false) {
     let hit = false;
-    for (let o of this.obstacles) {
-      if (!o.active || !segmentRect(x0, y0, x1, y1, o, r)) continue;
+    this.query(Math.min(x0, x1) - r, Math.min(y0, y1) - r, Math.max(x0, x1) + r, Math.max(y0, y1) + r, (o) => {
+      if (!segmentRect(x0, y0, x1, y1, o, r)) return;
       hit = true;
       if (Number.isFinite(o.hp)) this.damageObject(o, damage, g);
-      if (!penetrate) break;
-    }
+      if (!penetrate) return true;
+    });
     return hit;
   }
   damageObject(o, damage, g) {
@@ -546,6 +666,7 @@ export class World {
         }
       }
     if (stage === "city") this.drawRoads(ctx, cx, cy, w, h);
+    this.drawDecor(ctx, cx, cy, w, h, time);
     for (let o of this.lava) {
       let y = o.y - cy;
       if (y > h || y + o.h < 0) continue;
@@ -585,10 +706,16 @@ export class World {
       let x = o.x - cx,
         y = o.y - cy;
       if (x < -90 || y < -90 || x > w + 60 || y > h + 60) continue;
-      ctx.fillStyle = "#080f1688";
-      ctx.fillRect(x + 4, y + 7, o.w + 5, o.h + 4);
+      const rift = o.kind === "portal" ? baked("portal") : null;
+      // Portals get no rectangular drop shadow: the rift sprite and a soft floor glow replace it.
+      if (o.kind !== "portal") {
+        ctx.fillStyle = "#080f1688";
+        ctx.fillRect(x + 4, y + 7, o.w + 5, o.h + 4);
+      }
       if (o.kind === "building" || o.kind === "house" || o.kind === "car" || o.kind === "rubble") {
         this.drawCityObject(ctx, o, x, y, time);
+      } else if (o.kind === "stone" || o.kind === "ruin" || o.kind === "deadtree") {
+        this.drawProp(ctx, o, x, y);
       } else if (o.kind === "tree") {
         ctx.fillStyle = "#544633";
         ctx.fillRect(x + 4, y - 6, 7, 23);
@@ -617,20 +744,34 @@ export class World {
         ctx.fillStyle = "#b6804a";
         ctx.fillRect(x, y - 8, o.w, 3);
       } else if (o.kind === "portal") {
-        ctx.fillStyle = "#312b4e";
-        ctx.fillRect(x, y - 12, o.w, o.h + 12);
-        ctx.fillStyle = o.unlocked ? "#8de6e0" : "#d6b36b";
-        ctx.fillRect(x + 4, y - 8, o.w - 8, 5);
-        ctx.fillStyle = o.unlocked ? "#d6ffff" : "#5b4a58";
-        ctx.fillRect(x + o.w / 2 - 3, y - 6, 6, 10);
-        const rift = baked("portal");
+        const open = o.state === "open",
+          ready = o.state === "ready",
+          gx = x + o.w / 2,
+          gy = y + o.h;
+        // Soft additive floor glow (no opaque plate), then the transparent PixelFX rift on top.
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const glow = ctx.createRadialGradient(gx, gy, 2, gx, gy, o.w * 0.9);
+        glow.addColorStop(0, open ? "rgba(141,230,224,0.45)" : ready ? "rgba(141,230,224,0.3)" : "rgba(120,90,200,0.18)");
+        glow.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.ellipse(gx, gy, o.w * 0.9, o.w * 0.32, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
         if (rift) {
-          const open = o.state === "open",
-            ready = o.state === "ready";
-          drawBakedFrame(ctx, rift, time + o.x * 0.01, x + o.w / 2, y + o.h, {
-            alpha: open ? 1 : ready ? 0.95 : 0.55,
+          drawBakedFrame(ctx, rift, time + o.x * 0.01, gx, gy, {
+            alpha: open ? 1 : ready ? 0.95 : 0.7,
             scale: open ? 1.25 + Math.sin(time * 20) * 0.05 : ready ? 1.05 : 0.85,
           });
+        } else {
+          // Fallback before the PixelFX frames are baked (or without a DOM).
+          ctx.fillStyle = "#312b4e";
+          ctx.fillRect(x, y - 12, o.w, o.h + 12);
+          ctx.fillStyle = o.unlocked ? "#8de6e0" : "#d6b36b";
+          ctx.fillRect(x + 4, y - 8, o.w - 8, 5);
+          ctx.fillStyle = o.unlocked ? "#d6ffff" : "#5b4a58";
+          ctx.fillRect(x + o.w / 2 - 3, y - 6, 6, 10);
         }
         if (o.state === "ready" && ((time * 3) | 0) % 2 === 0) {
           ctx.fillStyle = "#d6ffff";
@@ -666,6 +807,75 @@ export class World {
         ctx.fillStyle = "#d9bf82";
         ctx.fillRect(x, y - 25, (o.w * o.hp) / o.maxHp, 2);
       }
+    }
+  }
+  drawDecor(ctx, cx, cy, w, h, time) {
+    const R = (a, b, ww, hh, c) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(a, b, ww, hh);
+    };
+    const grass = { forest: "#3f6138", graveyard: "#3d4a3e", city: "#3a4733" }[this.stage] || "#3f6138";
+    for (const d of this.decor) {
+      const x = Math.round(d.x - cx),
+        y = Math.round(d.y - cy);
+      if (y < -10) continue;
+      if (y > h + 10) break;
+      if (x < -10 || x > w + 10) continue;
+      if (d.kind === "grass") {
+        const sway = Math.round(Math.sin(time * 1.6 + d.s * 9));
+        R(x, y - 3, 1, 3, grass);
+        R(x + 2 + sway, y - 4, 1, 4, grass);
+        R(x + 4, y - 2, 1, 2, grass);
+      } else if (d.kind === "flower") {
+        R(x + 1, y - 3, 1, 3, "#3f6138");
+        R(x, y - 5, 3, 2, d.s > 0.5 ? "#d9c56e" : "#c98aa8");
+      } else if (d.kind === "pebbles") {
+        R(x, y, 2, 1, "#6c706a");
+        R(x + 3, y + 1, 1, 1, "#808479");
+        R(x + 1, y + 2, 2, 1, "#5a5d58");
+      } else if (d.kind === "bones") {
+        R(x, y, 5, 1, "#c9c3a8");
+        R(x - 1, y - 1, 1, 3, "#c9c3a8");
+        R(x + 5, y - 1, 1, 3, "#c9c3a8");
+      } else if (d.kind === "crack") {
+        R(x, y, 4, 1, "#141716");
+        R(x + 3, y + 1, 3, 1, "#141716");
+        R(x + 5, y + 2, 1, 2, "#141716");
+      } else if (d.kind === "ember") {
+        const on = Math.sin(time * 3 + d.s * 20) > 0.3;
+        R(x, y, 2, 1, on ? "#ff9d4a" : "#6b3122");
+      }
+    }
+  }
+  drawProp(ctx, o, x, y) {
+    const R = (a, b, ww, hh, c) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(a, b, ww, hh);
+    };
+    const n = o.seed || 0;
+    if (o.kind === "stone") {
+      R(x, y - 4, o.w, o.h + 4, "#5d625c");
+      R(x + 1, y - 4, o.w - 3, 3, "#7f857c");
+      R(x + o.w - 4, y + 1, 3, 2, "#474b46");
+      if (n > 0.6) R(x + 2, y + o.h - 2, 4, 2, "#4a6b3c");
+    } else if (o.kind === "ruin") {
+      // broken column stub with a toppled drum beside it
+      R(x, y - 18, 12, o.h + 18, "#6f716a");
+      R(x, y - 18, 12, 3, "#9a9c92");
+      R(x + 3, y - 14, 2, o.h + 10, "#585a54");
+      R(x + 14, y + 2, o.w - 14, o.h - 4, "#686a63");
+      R(x + 14, y + 2, o.w - 14, 2, "#8c8e85");
+      R(x - 3, y + o.h - 2, 5, 2, "#5a5c56");
+      if (n > 0.5) R(x + 1, y - 10, 4, 6, "#3f5a37");
+    } else {
+      // dead tree: bare trunk and branches
+      R(x + 5, y - 26, 5, o.h + 26, "#4d3f33");
+      R(x + 6, y - 26, 2, o.h + 24, "#6a5646");
+      R(x - 2, y - 22, 8, 2, "#4d3f33");
+      R(x - 3, y - 26, 2, 5, "#4d3f33");
+      R(x + 9, y - 17, 9, 2, "#4d3f33");
+      R(x + 16, y - 22, 2, 6, "#4d3f33");
+      R(x + 3, y - 32, 2, 7, "#4d3f33");
     }
   }
   drawRoads(ctx, cx, cy, w, h) {

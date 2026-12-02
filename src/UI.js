@@ -10,9 +10,11 @@ import {
   GEAR,
   POTIONS,
   TIER_COLORS,
-} from "./data.js?v=2.3.0";
-import { drawHero } from "./Sprites.js?v=2.3.0";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=2.3.0";
+  DIFFICULTY,
+  JOURNAL,
+} from "./data.js?v=2.4.0";
+import { drawHero, drawEnemySprite } from "./Sprites.js?v=2.4.0";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=2.4.0";
 export const clock = (t) =>
   `${Math.floor(Math.max(0, t) / 60)
     .toString()
@@ -77,12 +79,14 @@ export class UI {
     document.querySelector("#interact").hidden = true;
     document.querySelector("#arena").classList.remove("playing", "expanded");
     this.show(
-      `<div class="menu"><div class="eyeline">NO RESCUE IS COMING</div><h1>DEADWOOD<br><span>SIGNAL.</span></h1><p class="intro">The last transmission went silent.<br>Now the dead are listening.<br>Build your arsenal. Survive the night.</p><div class="menu-actions"><button class="primary" id="deploy">DEPLOY SURVIVOR →</button><button id="shop">UPGRADE SHOP</button><button id="guide">FIELD GUIDE</button><button id="coop">CO-OP LOBBY${g.multiplayer?.connected ? " · " + g.multiplayer.peers.size + " ONLINE" : ""}</button></div><div class="meta-line">${g.save.data.runs} RUNS &nbsp; / &nbsp; <b>${g.save.data.gold} GOLD</b> &nbsp; / &nbsp; BEST ${g.save.data.bestKills} KILLS</div></div>`,
+      `<div class="menu"><div class="eyeline">NO RESCUE IS COMING</div><h1>DEADWOOD<br><span>SIGNAL.</span></h1><p class="intro">The last transmission went silent.<br>Now the dead are listening.<br>Build your arsenal. Survive the night.</p><div class="menu-actions"><button class="primary" id="deploy">DEPLOY SURVIVOR →</button><button id="shop">UPGRADE SHOP</button><button id="guide">FIELD GUIDE</button><button id="journal">FIELD JOURNAL · ${Object.keys(g.save.data.journal).filter((k) => JOURNAL[k]).length}/${Object.keys(JOURNAL).length}</button><button id="settings">SETTINGS</button><button id="coop">CO-OP LOBBY${g.multiplayer?.connected ? " · " + g.multiplayer.peers.size + " ONLINE" : ""}</button></div><div class="meta-line">${g.save.data.runs} RUNS &nbsp; / &nbsp; <b>${g.save.data.gold} GOLD</b> &nbsp; / &nbsp; BEST ${g.save.data.bestKills} KILLS</div></div>`,
     );
     this.overlay.querySelector("#deploy").onclick = () => this.select();
     this.overlay.querySelector("#shop").onclick = () => this.shop();
     this.overlay.querySelector("#guide").onclick = () => this.guide();
     this.overlay.querySelector("#coop").onclick = () => this.lobby();
+    this.overlay.querySelector("#journal").onclick = () => this.journal();
+    this.overlay.querySelector("#settings").onclick = () => this.settings(() => this.menu());
     g.audio.setTrack?.("menu");
   }
   /** Co-op lobby: LOCAL room codes (same browser), DIRECT copy/paste WebRTC, and ONLINE room codes. */
@@ -193,7 +197,9 @@ export class UI {
         )
         .join(
           "",
-        )}</select></label></div><p class="briefing" id="brief">${MODES[this.mode].desc}</p><p id="stage-brief" class="map-brief">${STAGES[this.stage].desc}</p><div class="menu-actions"><button class="primary" id="start">ENTER THE DEADWOOD →</button><button id="expand">Larger arena: ${g.expanded ? "on" : "off"}</button></div><p class="muted" style="font-size:10px">Farmer unlocks at 250 lifetime gold · Arbalist at 750. Progress saves on this device.</p></div>`,
+        )}</select></label><label>DIFFICULTY<select id="difficulty">${Object.entries(DIFFICULTY)
+        .map(([id, d]) => `<option value="${id}" ${g.save.data.settings.difficulty === id ? "selected" : ""}>${d.name}</option>`)
+        .join("")}</select></label></div><p class="briefing" id="brief">${MODES[this.mode].desc}</p><p id="stage-brief" class="map-brief">${STAGES[this.stage].desc}</p><div class="menu-actions"><button class="primary" id="start">ENTER THE DEADWOOD →</button><button id="expand">Larger arena: ${g.expanded ? "on" : "off"}</button></div><p class="muted" style="font-size:10px">Farmer unlocks at 250 lifetime gold · Arbalist at 750. Progress saves on this device.</p></div>`,
     );
     for (let card of this.overlay.querySelectorAll("[data-hero]")) {
       let h = HEROES.find((h) => h.id === card.dataset.hero);
@@ -211,6 +217,10 @@ export class UI {
       this.stage = e.target.value;
       this.overlay.querySelector("#stage-brief").textContent =
         STAGES[this.stage].desc;
+    };
+    this.overlay.querySelector("#difficulty").onchange = (e) => {
+      g.save.setting("difficulty", e.target.value);
+      g.toast(`${DIFFICULTY[e.target.value].name.toUpperCase()} · ${DIFFICULTY[e.target.value].desc.toUpperCase()}`, 2.5);
     };
     this.overlay.querySelector("#mode").onchange = (e) => {
       this.mode = e.target.value;
@@ -254,7 +264,7 @@ export class UI {
         .map((s) => s.name + ": " + s.desc)
         .join(
           "<br>",
-        )}</p><p><b>Loot &amp; gear</b><br>Zombies drop potions (Health Tonic, Grand Elixir, Haste, Iron Skin, Lodestone, Berserker) and Tier 1–3 armor and helmets. Higher tiers grow more common as the night goes on; tanks drop more. Better gear equips automatically, and duplicates are salvaged for gold. Bosses always leave a reward chest (Tier 2–3 gear, rare potions, a key and gold) plus a burst of XP. Equipment and active potions show under your HP bar.</p><p><b>Portals</b><br>Holding a key forms a portal beside you. It glows <b>[F]</b> when you're in range, and an edge arrow points to the nearest portal off-screen. Spending a key opens the rift. Transit follows the route Forest → Dungeon → Graveyard → Volcano → Base → Ruined City.</p><p><b>Critters</b><br>Bats, birds and butterflies are scenery. Flying skulls and eyeballs flash before they swoop: dodge or dash through them to pop them for XP.</p><p>Carry up to six weapons. Weapons and passives reach level 5. Collect a boss chest with a max-level weapon and its matching passive to evolve it.</p><p><b>Evolution recipes</b><br>${Object.values(
+        )}</p><p><b>Loot &amp; gear</b><br>Zombies drop potions (Health Tonic, Grand Elixir, Haste, Iron Skin, Lodestone, Berserker) and Tier 1–3 armor and helmets. Higher tiers grow more common as the night goes on; tanks drop more. Better gear equips automatically, and duplicates are salvaged for gold. Bosses always leave a reward chest (Tier 2–3 gear, rare potions, a key and gold) plus a burst of XP. Equipment and active potions show under your HP bar.</p><p><b>Portals</b><br>Holding a key forms a portal beside you. It glows <b>[F]</b> when you're in range, and an edge arrow points to the nearest portal off-screen. Spending a key opens the rift. Transit follows the route Forest → Dungeon → Graveyard → Volcano → Base → Ruined City.</p><p><b>Bosses &amp; weather</b><br>Every boss attack is telegraphed on the ground (red, or green for toxic): leave the zone or dash through shockwave rings. Rain and storms come and go on outdoor stages and are purely visual; turn weather off in Settings.</p><p><b>Critters</b><br>Bats, birds and butterflies are scenery. Flying skulls and eyeballs flash before they swoop: dodge or dash through them to pop them for XP.</p><p>Carry up to six weapons. Weapons and passives reach level 5. Collect a boss chest with a max-level weapon and its matching passive to evolve it.</p><p><b>Evolution recipes</b><br>${Object.values(
         WEAPONS,
       )
         .filter((w) => w.name !== "Wunderwaffe")
@@ -264,6 +274,71 @@ export class UI {
         )}</p><p><b>Boss signals (Standard)</b><br>${BOSS_SCHEDULE.map((b) => `${clock(b.at)} · ${b.name}`).join("<br>")}<br>Every mode uses the same strict 2-minute elapsed-time interval. The boss roster repeats after 10 minutes. Hordes disperse for 6 seconds at each signal. A final timed boss must be defeated to finish a survival run.</p><p>Margwa’s gold mouths mark its vulnerable window. Stay outside the Panzer’s flame cone. Kill the Thief before its escape timer ends to recover your weapon at full strength. Defeat both Megaton halves. George enrages when hit and drops the Wunderwaffe.</p><p>Music is an original synthesized score, enabled by clicking “Music: off.” No account needed; saves stay in this browser. Clearing site data clears progress.</p></div>`,
     );
     this.overlay.querySelector("#back").onclick = () => this.menu();
+  }
+  /** Field Journal: a card per zombie/boss, unlocked on first encounter (Munch Manor-inspired, original). */
+  journal() {
+    const g = this.game,
+      seen = g.save.data.journal,
+      ids = Object.keys(JOURNAL),
+      found = ids.filter((id) => seen[id]).length;
+    this.show(
+      `<div class="panel journal"><div class="panel-head"><div><span class="tiny">FIELD JOURNAL · ${found} / ${ids.length} DOCUMENTED</span><h2>Know your dead</h2></div><button id="back">Back</button></div><div class="journal-grid">${ids
+        .map((id) => {
+          const j = JOURNAL[id],
+            on = !!seen[id];
+          return `<div class="journal-card ${on ? "" : "locked"} ${j.kind !== "Zombie" ? "boss" : ""}"><canvas width="72" height="${j.kind === "Zombie" ? 56 : 86}" data-type="${id}" aria-hidden="true"></canvas><span class="tiny">${j.kind.toUpperCase()}${on ? " · SEEN " + seen[id] + "×" : ""}</span><b>${on ? j.name : "???"}</b><small>${on ? j.desc : "Not yet encountered."}</small>${on ? `<small class="tip">TIP · ${j.tip}</small>` : ""}</div>`;
+        })
+        .join("")}</div></div>`,
+    );
+    for (const c of this.overlay.querySelectorAll("canvas[data-type]")) {
+      const type = c.dataset.type,
+        ctx = c.getContext("2d"),
+        boss = JOURNAL[type].kind !== "Zombie";
+      ctx.imageSmoothingEnabled = false;
+      if (!seen[type]) ctx.filter = "brightness(0) opacity(0.55)";
+      drawEnemySprite(
+        ctx,
+        { type, id: 1, boss: boss && !["bomber", "blaster"].includes(type), half: ["bomber", "blaster"].includes(type), color: "#718e65", heads: 3, phase: 0, hit: 0, pose: "walk", poseT: 0 },
+        36,
+        c.height - 8,
+        0.3,
+        1,
+      );
+    }
+    this.overlay.querySelector("#back").onclick = () => this.menu();
+  }
+  /** Settings panel, reachable from the menu and the pause screen. */
+  settings(back) {
+    const g = this.game,
+      st = g.save.data.settings,
+      check = (id, on, label) => `<label class="toggle"><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${label}</label>`;
+    this.show(
+      `<div class="panel settings" style="max-width:480px"><div class="panel-head"><div><span class="tiny">SIGNAL CALIBRATION</span><h2>Settings</h2></div><button id="back">Back</button></div>
+      <label class="slider">MUSIC VOLUME <span id="mv-val">${Math.round(st.musicVolume * 100)}%</span><input type="range" id="music-volume" min="0" max="100" value="${Math.round(st.musicVolume * 100)}"></label>
+      <label class="slider">SFX VOLUME <span id="sv-val">${Math.round(st.sfxVolume * 100)}%</span><input type="range" id="sfx-volume" min="0" max="100" value="${Math.round(st.sfxVolume * 100)}"></label>
+      ${check("shake", st.shake, "Screen shake")}
+      ${check("reduced", st.reduced, "Reduced effects (fewer flashes, no rain overlay)")}
+      ${check("weather", st.weather, "Dynamic weather")}
+      <p class="muted">Difficulty is chosen on the deploy screen. Settings save on this device.</p></div>`,
+    );
+    const $ = (q) => this.overlay.querySelector(q);
+    $("#music-volume").oninput = (e) => {
+      g.save.setting("musicVolume", e.target.value / 100);
+      $("#mv-val").textContent = e.target.value + "%";
+      g.audio.applyVolumes?.();
+    };
+    $("#sfx-volume").oninput = (e) => {
+      g.save.setting("sfxVolume", e.target.value / 100);
+      $("#sv-val").textContent = e.target.value + "%";
+      g.audio.applyVolumes?.();
+      g.audio.effect("coin");
+    };
+    for (const id of ["shake", "reduced", "weather"])
+      $("#" + id).onchange = (e) => {
+        g.save.setting(id, e.target.checked);
+        if (id === "weather") g.weather?.onStage?.();
+      };
+    $("#back").onclick = back;
   }
   levelUp() {
     const g = this.game;
@@ -285,12 +360,13 @@ export class UI {
   }
   pause() {
     this.show(
-      `<div class="panel" style="max-width:440px"><span class="tiny">TRANSMISSION ON HOLD</span><h2>Catch your breath.</h2><p>Simulation and mission timer are paused.</p><div class="menu-actions"><button class="primary" id="resume">RESUME →</button><button id="extract">EXTRACT & BANK GOLD</button></div><p>Extracting ends this run and keeps the gold you collected.</p></div>`,
+      `<div class="panel" style="max-width:440px"><span class="tiny">TRANSMISSION ON HOLD</span><h2>Catch your breath.</h2><p>Simulation and mission timer are paused.</p><div class="menu-actions"><button class="primary" id="resume">RESUME →</button><button id="pause-settings">SETTINGS</button><button id="extract">EXTRACT & BANK GOLD</button></div><p>Extracting ends this run and keeps the gold you collected.</p></div>`,
     );
     this.overlay.querySelector("#resume").onclick = () =>
       this.game.togglePause();
     this.overlay.querySelector("#extract").onclick = () =>
       this.game.end(false, true);
+    this.overlay.querySelector("#pause-settings").onclick = () => this.settings(() => this.pause());
   }
   result(won, extracted) {
     const g = this.game;

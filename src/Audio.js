@@ -27,7 +27,7 @@ export class AudioManager {
       this.master.gain.value = 0.5;
       this.master.connect(this.ctx.destination);
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = this.music ? 0.23 : 0;
+      this.musicGain.gain.value = this.music ? 0.23 * this.musicVolume : 0;
       this.musicGain.connect(this.master);
       this.buses = {};
       for (const t of TRACKS) {
@@ -39,7 +39,7 @@ export class AudioManager {
         this.seq[t].until = t === this.track ? Infinity : 0;
       }
       this.sfxGain = this.ctx.createGain();
-      this.sfxGain.gain.value = 0.24;
+      this.sfxGain.gain.value = 0.24 * this.sfxVolume;
       this.sfxGain.connect(this.master);
       let n = this.ctx.sampleRate;
       this.noise = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
@@ -85,13 +85,26 @@ export class AudioManager {
     if (this.bossPhase === phase) return;
     this.bossPhase = phase;
   }
+  get musicVolume() {
+    return this.save.data.settings?.musicVolume ?? 1;
+  }
+  get sfxVolume() {
+    return this.save.data.settings?.sfxVolume ?? 1;
+  }
+  /** Re-apply the saved volume sliders (v2.4 settings panel). */
+  applyVolumes() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.musicGain.gain.setTargetAtTime(this.music ? 0.23 * this.musicVolume : 0, t, 0.08);
+    this.sfxGain.gain.setTargetAtTime(0.24 * this.sfxVolume, t, 0.08);
+  }
   setMusic(on) {
     this.music = on;
     this.save.data.music = on;
     this.save.write();
     if (this.ctx)
       this.musicGain.gain.setTargetAtTime(
-        on ? 0.23 : 0,
+        on ? 0.23 * this.musicVolume : 0,
         this.ctx.currentTime,
         0.12,
       );

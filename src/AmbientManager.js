@@ -1,15 +1,18 @@
-import { baked, drawBakedFrame } from "./FXManager.js?v=2.3.0";
+import { baked, drawBakedFrame } from "./FXManager.js?v=2.4.0";
 // Pooled ambient critters and light hazards. Visuals are PixelFX critters pre-rendered once into
 // frame caches, so dozens on screen cost one drawImage each. Harmless critters are scenery; flying
 // skulls and eyeballs telegraph, swoop once for light damage, and pop if the player dashes through.
 
+// Butterflies and birds live only on open, outdoor grassland; bats, skulls and eyeballs haunt dark,
+// ruined or underground stages.
+export const OUTDOOR_STAGES = ["forest"];
 export const STAGE_CRITTERS = {
-  forest: [["butterfly", 6], ["bird", 5]],
+  forest: [["butterfly", 7], ["bird", 5]],
   dungeon: [["bat", 7], ["eyeball", 2]],
-  graveyard: [["bat", 6], ["flying-skull", 3]],
-  volcano: [["flying-skull", 4], ["bat", 2]],
-  base: [["bird", 4], ["bat", 3]],
-  city: [["bird", 6], ["bat", 3], ["eyeball", 1]],
+  graveyard: [["bat", 6], ["flying-skull", 3], ["eyeball", 1]],
+  volcano: [["flying-skull", 4], ["bat", 3]],
+  base: [["bat", 5], ["eyeball", 2]],
+  city: [["bat", 5], ["flying-skull", 2], ["eyeball", 2]],
 };
 export const HAZARDS = {
   "flying-skull": { damage: 7, speed: 200, color: "#e8dcc0" },

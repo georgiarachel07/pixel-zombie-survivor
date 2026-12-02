@@ -551,3 +551,27 @@ export const BOSS_SCHEDULE = [
   },
 ];
 
+
+// v2.4 difficulty levels: zombie health, contact/projectile damage, spawn rate, and gold banked.
+export const DIFFICULTY = {
+  easy: { name: "Easy", hp: 0.7, damage: 0.65, spawn: 0.75, gold: 0.75, desc: "Softer, slower hordes. 75% gold." },
+  normal: { name: "Normal", hp: 1, damage: 1, spawn: 1, gold: 1, desc: "The intended night." },
+  hard: { name: "Hard", hp: 1.3, damage: 1.25, spawn: 1.2, gold: 1.25, desc: "Tougher, hungrier hordes. 125% gold." },
+  nightmare: { name: "Nightmare", hp: 1.7, damage: 1.6, spawn: 1.45, gold: 1.6, desc: "No mercy. 160% gold." },
+};
+// v2.4 Field Journal: entries unlock the first time each zombie or boss is encountered.
+export const JOURNAL = {
+  normal: { name: "Shambler", kind: "Zombie", desc: "The backbone of every horde. Slow, relentless, and never alone.", tip: "Keep moving; they only win when you stop." },
+  thrower: { name: "Rock Thrower", kind: "Zombie", desc: "Hangs back and lobs debris at range.", tip: "Close the gap or sidestep the arc." },
+  crawler: { name: "Crawler", kind: "Zombie", desc: "Low, fast and easy to miss in a crowd.", tip: "Area weapons catch them before they reach your ankles." },
+  runner: { name: "Runner", kind: "Zombie", desc: "Sprints straight at you, outpacing the pack.", tip: "Dash sideways, not backwards." },
+  tank: { name: "Brute", kind: "Zombie", desc: "Armored and heavy. Drops gear and potions more often.", tip: "Armor-piercing and bleed shred them." },
+  exploder: { name: "Bloater", kind: "Zombie", desc: "Bursts on contact, hurting everything nearby (zombies too).", tip: "Pop them early, inside the crowd." },
+  panzer: { name: "Panzersoldat", kind: "Boss", desc: "A flame-trooper corpse in welded armor. Claw lunges and a flamethrower cone.", tip: "Leave the red lane before it locks; stay out of the cone." },
+  margwa: { name: "Margwa", kind: "Boss", desc: "Three heads, one appetite. Only open, glowing mouths can be hurt.", tip: "Dash through the slam shockwave ring." },
+  thief: { name: "Pentagon Thief", kind: "Boss", desc: "Steals your primary weapon and blinks across the field.", tip: "Move off the X before it reappears." },
+  megaton: { name: "Megaton", kind: "Boss", desc: "A walking reactor. Splits into Bomber and Blaster halves.", tip: "Toxic shockwaves telegraph green: time a dash." },
+  george: { name: "George A. Romero", kind: "Boss", desc: "Swings a stage spotlight and enrages when struck. Drops the Wunderwaffe.", tip: "Watch the spotlight rise and leave the circle." },
+  bomber: { name: "Megaton Bomber", kind: "Boss half", desc: "The left half of Megaton, still radioactive.", tip: "Defeat both halves for the reward chest." },
+  blaster: { name: "Megaton Blaster", kind: "Boss half", desc: "The right half of Megaton, firing toxic bursts.", tip: "Defeat both halves for the reward chest." },
+};

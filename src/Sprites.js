@@ -255,6 +255,7 @@ export function drawSprite(
 // Per-type silhouettes make enemy reads possible at a glance without allocating
 // a canvas or sprite object in the combat loop.
 export function drawEnemySprite(ctx, e, x, y, time, flip = 1) {
+  if (e.boss || e.half) return drawBossSprite(ctx, e, x, y, time, flip);
   const crawl = e.type === "crawler", boss = e.boss || e.half;
   const step = ((time * (crawl ? 11 : 8) + e.id) | 0) % 2;
   ctx.save();
@@ -281,3 +282,207 @@ export function drawEnemySprite(ctx, e, x, y, time, flip = 1) {
   ctx.restore();
 }
 
+
+/**
+ * v2.4 boss remodels. Detailed pixel-zombie designs drawn at an integer 2× pixel scale (crisp), feet at
+ * (0,0). Pose comes from the boss move state: e.pose = "walk" | "windup" | "attack" | "recover", with
+ * e.poseT in 0..1. Phase two shifts palettes and adds glow.
+ */
+export function drawBossSprite(ctx, e, x, y, time, flip = 1) {
+  const S = e.half ? 1.5 : 2,
+    pose = e.pose || "walk",
+    k = Math.max(0, Math.min(1, e.poseT || 0)),
+    step = pose === "walk" ? ((time * 6 + e.id) | 0) % 2 : 0,
+    bob = pose === "walk" ? step : 0,
+    p2 = !!e.phase2;
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y));
+  ctx.fillStyle = "#08110b99";
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 14 * S * 0.75, 4 * S * 0.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (pose === "blink") ctx.globalAlpha = 0.25 + 0.75 * Math.abs(Math.cos(k * Math.PI));
+  ctx.scale(flip * S, S);
+  if (e.hit > 0) ctx.filter = "brightness(2.2)";
+  const R = (a, b, w, h, c) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(a, b, w, h);
+  };
+  const skin = p2 ? "#9fae7a" : "#8aa070",
+    skinD = p2 ? "#6f7e52" : "#5f7450",
+    eye = p2 ? "#ffef9a" : "#ffd778",
+    gore = "#7a2a24";
+  // shared rotten legs
+  const legs = (pants, boot, wide = 0) => {
+    R(-6 - wide, -9 + step, 4, 9 - step, pants);
+    R(2 + wide, -9 + (1 - step), 4, 9 - (1 - step), pants);
+    R(-7 - wide, -1, 6, 2, boot);
+    R(1 + wide, -1, 6, 2, boot);
+    R(-5 - wide, -6 + step, 1, 2, skinD);
+  };
+  const t = e.type;
+  if (t === "panzer") {
+    // Armored flame-trooper corpse: plated suit, visor helmet, fuel tank, claw + flamethrower arms.
+    const lean = pose === "windup" ? -1 : pose === "attack" ? 2 : 0,
+      tankGlow = pose === "windup" ? 0.4 + 0.6 * k : pose === "attack" ? 1 : 0.15;
+    legs("#3e4741", "#1e2421", 1);
+    ctx.translate(lean, -bob);
+    R(-12, -24, 6, 12, "#4a3a2a"); // fuel tank (back)
+    R(-11, -23, 4, 10, `rgba(255,${120 + 80 * tankGlow | 0},60,${0.35 + 0.65 * tankGlow})`);
+    R(-8, -22, 16, 14, "#5b665e");
+    R(-8, -22, 16, 2, "#8a978b");
+    R(-6, -18, 12, 1, "#3c443e");
+    R(-6, -14, 12, 1, "#3c443e");
+    R(-1, -21, 2, 12, "#3c443e");
+    R(-10, -23, 5, 5, "#6c776e"); // pauldrons
+    R(5, -23, 5, 5, "#6c776e");
+    R(-6, -32, 12, 10, "#55605a"); // helmet
+    R(-7, -30, 14, 3, "#6c776e");
+    R(-5, -27, 10, 2, "#1a1e1c");
+    R(-4, -27, 3, 1, p2 ? "#ffd06a" : "#ff8a3a"); // visor slit glow
+    R(1, -27, 3, 1, p2 ? "#ffd06a" : "#ff8a3a");
+    R(-2, -34, 4, 2, "#3c443e");
+    R(-3, -24, 6, 2, skinD); // exposed jaw
+    R(-2, -23, 1, 1, "#e8e1c9");
+    R(1, -23, 1, 1, "#e8e1c9");
+    // claw arm (back) reaches during lunge
+    const reach = pose === "attack" ? 8 * k : 0;
+    R(-12, -19, 4, 9, "#4b554e");
+    R(-14 - reach, -11, 4, 3, "#b9c2bd");
+    R(-15 - reach, -9, 2, 3, "#e3e8e5");
+    R(-12 - reach, -9, 2, 3, "#e3e8e5");
+    // flamethrower arm (front)
+    const aim = pose === "windup" ? -2 : 0;
+    R(7, -19, 5, 8, "#4b554e");
+    R(10, -14 + aim, 10, 4, "#2e3430");
+    R(10, -14 + aim, 10, 1, "#6c776e");
+    R(19, -15 + aim, 3, 6, "#1a1e1c");
+    if (pose === "windup" && ((time * 20) | 0) % 2) R(22, -13 + aim, 2, 2, "#ffb05e");
+  } else if (t === "margwa") {
+    // Hulking three-headed flesh brute. Mouths glow during its vulnerable window (existing mechanic).
+    const open = (e.phase >= 2 && e.phase <= 4) || pose === "windup",
+      raise = pose === "windup" ? -6 * k : pose === "attack" ? 4 : 0;
+    legs("#4a3a40", "#2a2025", 2);
+    ctx.translate(0, -bob);
+    R(-11, -24, 22, 16, p2 ? "#b88a9c" : "#a07a88");
+    R(-11, -24, 22, 3, p2 ? "#d4a6b6" : "#bf98a6");
+    R(-7, -16, 14, 6, "#7b5a66");
+    R(-3, -13, 2, 3, gore);
+    R(4, -19, 3, 2, gore);
+    // fused arms: raised overhead in the wind-up, slammed down on attack
+    R(-16, -22 + raise, 5, 13, "#8f6a78");
+    R(11, -22 + raise, 5, 13, "#8f6a78");
+    R(-17, -10 + raise, 7, 4, "#6b4a56");
+    R(10, -10 + raise, 7, 4, "#6b4a56");
+    const heads = e.heads ?? 3;
+    const head = (hx, hy, alive) => {
+      if (!alive) {
+        R(hx - 2, hy + 4, 4, 3, gore);
+        return;
+      }
+      R(hx - 4, hy - 7, 8, 8, p2 ? "#c79aab" : "#ad8494");
+      R(hx - 4, hy - 7, 8, 2, "#d9b2c0");
+      R(hx - 3, hy - 4, 2, 1, eye);
+      R(hx + 1, hy - 4, 2, 1, eye);
+      R(hx - 3, hy - 1, 6, 2, open ? "#ffdc8a" : "#3b2430");
+      if (open) R(hx - 2, hy - 1, 4, 1, "#fff2c0");
+    };
+    head(-8, -24, heads >= 2);
+    head(0, -30, heads >= 1);
+    head(8, -24, heads >= 3);
+  } else if (t === "thief") {
+    // Lanky long-coated phantom with a brimmed hat and glowing eyes; blinks via alpha.
+    const crouch = pose === "windup" ? 3 * k : 0;
+    legs("#2d283d", "#17141f");
+    ctx.translate(pose === "attack" ? 3 : 0, crouch - bob);
+    R(-7, -26, 14, 18, "#4a385d");
+    R(-8, -12, 16, 5, "#3b2c4c"); // coat tails
+    R(-7, -26, 14, 2, "#6a5486");
+    R(-1, -25, 2, 14, "#2d2240");
+    R(2, -20, 3, 3, "#d9c6ff"); // stolen-gear glint
+    R(-11, -24, 4, 15, "#3b2c4c"); // long arms
+    R(7, -24, 4, 15, "#3b2c4c");
+    R(-12, -10, 3, 4, skin);
+    R(9, -10, 3, 4, skin);
+    if (pose === "attack") R(11, -8, 6, 1, "#e9e3ff");
+    R(-5, -34, 10, 9, skin);
+    R(-5, -30, 10, 1, skinD);
+    R(-4, -31, 3, 2, p2 ? "#ffb8ff" : "#d9c6ff");
+    R(1, -31, 3, 2, p2 ? "#ffb8ff" : "#d9c6ff");
+    R(-3, -27, 6, 1, "#2a1a30");
+    R(-8, -36, 16, 2, "#211a2c"); // hat brim + crown
+    R(-5, -42, 10, 6, "#211a2c");
+    R(-5, -38, 10, 1, "#6a5486");
+  } else if (t === "megaton" || e.half) {
+    // Bloated irradiated zombie with a glowing reactor chest. Halves are the split torso pieces.
+    const pulse = pose === "windup" ? 0.5 + 0.5 * Math.sin(time * 30) : 0.3 + 0.2 * Math.sin(time * 4),
+      swell = pose === "windup" ? Math.round(2 * k) : 0,
+      core = p2 ? "#f2ff8a" : "#c6ef6a";
+    legs("#4f5a34", "#2a3020", 2);
+    ctx.translate(0, -bob);
+    R(-12 - swell, -25 - swell, 24 + swell * 2, 18 + swell, "#7f9a4a");
+    R(-12 - swell, -25 - swell, 24 + swell * 2, 3, "#a2bd62");
+    R(-9, -18, 18, 3, "#5d7236"); // hazmat strap remnants
+    R(-5, -22, 10, 8, "#2b3320");
+    R(-4, -21, 8, 6, core);
+    ctx.globalAlpha *= pulse;
+    R(-7, -24, 14, 12, core);
+    ctx.globalAlpha = pose === "blink" ? ctx.globalAlpha : 1;
+    if (e.type !== "blaster") {
+      R(-16, -22, 5, 12, "#6f8a40");
+      R(-17, -11, 6, 3, "#4f6530");
+    }
+    if (e.type !== "bomber") {
+      R(11, -22, 5, 12, "#6f8a40");
+      R(11, -11, 6, 3, "#4f6530");
+    }
+    if (!e.half || e.type === "bomber") {
+      R(-6, -33, 12, 9, skin);
+      R(-6, -33, 12, 2, "#a8bd8a");
+      R(-4, -30, 3, 2, core);
+      R(1, -30, 3, 2, core);
+      R(-3, -26, 6, 2, "#2b3320");
+      R(-2, -26, 1, 1, "#e8e1c9");
+      R(1, -26, 1, 1, "#e8e1c9");
+    }
+    if (e.type === "blaster") {
+      R(-5, -27, 10, 2, gore);
+      R(-1, -29, 2, 3, "#e8e1c9");
+    }
+    for (let i = 0; i < 3; i++) R(-9 + i * 7, -27 - swell - ((time * 8 + i * 3) % 6), 1, 2, "#d8ff8a88");
+  } else {
+    // George: towering zombie director in a long coat, hoisting a stage spotlight on its pole.
+    const lift = pose === "windup" ? k : pose === "attack" ? 1 - k : 0,
+      enraged = e.enrage > 0;
+    legs("#33404a", "#1b2228", 1);
+    ctx.translate(0, -bob);
+    R(-9, -28, 18, 22, enraged ? "#6a8aa3" : "#597c93");
+    R(-10, -12, 20, 6, "#4a6678");
+    R(-9, -28, 18, 2, "#7fa3bb");
+    R(-1, -27, 2, 15, "#3b5060");
+    R(-5, -24, 3, 2, gore);
+    R(-7, -38, 14, 11, skin);
+    R(-7, -38, 14, 3, "#6b5a4a"); // wild hair
+    R(-8, -36, 2, 5, "#6b5a4a");
+    R(6, -36, 2, 5, "#6b5a4a");
+    R(-5, -33, 3, 2, enraged ? "#ff8a5a" : eye);
+    R(2, -33, 3, 2, enraged ? "#ff8a5a" : eye);
+    R(-3, -30, 6, 2, "#2b1a18");
+    R(-2, -30, 1, 1, "#e8e1c9");
+    R(1, -30, 1, 1, "#e8e1c9");
+    // spotlight on a pole: rises overhead in the wind-up, crashes down in the slam
+    const ang = -0.3 - lift * 1.6;
+    ctx.save();
+    ctx.translate(8, -22);
+    ctx.rotate(ang);
+    R(0, -1, 26, 2, "#4a4f55");
+    R(24, -5, 8, 10, "#2a2e33");
+    R(31, -4, 2, 8, p2 || enraged ? "#fff2b0" : "#e8e3c0");
+    if (lift > 0.3) R(33, -3, 3, 6, "#fff8d8aa");
+    ctx.restore();
+    R(6, -26, 5, 9, "#4a6678");
+    R(-12, -26, 4, 12, "#4a6678");
+    R(-13, -15, 4, 3, skin);
+  }
+  ctx.restore();
+}

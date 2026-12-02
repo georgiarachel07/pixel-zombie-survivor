@@ -268,6 +268,8 @@ test("Divine Aegis gives four seconds of full immunity and damages a nearby enem
 test("Supernova expands through a target once and leaves incendiary damage", () => {
   let g = game("mage"),
     e = target(g, 2140, 2048);
+  // Pin crits off: a random critical used to push this over the bound ~8% of runs.
+  Object.defineProperty(g.player, "critChance", { get: () => 0 });
   g.skills.activate();
   for (let i = 0; i < 80; i++) g.skills.update(1 / 60);
   assert.ok(e.hp < 10000 && e.bleedTime > 0);

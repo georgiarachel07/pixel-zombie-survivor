@@ -12,6 +12,7 @@ const types = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".md": "text/plain; charset=utf-8",
+  ".webmanifest": "application/manifest+json",
 };
 const port = Number(process.env.PORT) || 4173;
 http
