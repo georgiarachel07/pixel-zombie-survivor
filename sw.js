@@ -1,6 +1,6 @@
 // Deadwood Signal offline support. Versioned module URLs (?v=) are immutable, so they are served
 // cache-first; the page itself is network-first so a new release is picked up as soon as you're online.
-const CACHE = "deadwood-v3.2.0";
+const CACHE = "deadwood-v3.2.1";
 const CORE = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

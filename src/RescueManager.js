@@ -1,6 +1,6 @@
-import { CIVILIAN_NAMES, pick } from "./story.js?v=3.2.0";
-import { rollTier, rollPotion } from "./data.js?v=3.2.0";
-import { drawBubble } from "./BotManager.js?v=3.2.0";
+import { CIVILIAN_NAMES, pick } from "./story.js?v=3.2.1";
+import { rollTier, rollPotion } from "./data.js?v=3.2.1";
+import { drawBubble } from "./BotManager.js?v=3.2.1";
 // v3.1 dynamic rescue missions. A stranded survivor calls for help while surrounded; clear the
 // threat, press [E] to rescue, escort them (they follow the squad) into the green evac beacon to
 // deliver them to the Evacuation Center for immediate rewards and permanent progress.

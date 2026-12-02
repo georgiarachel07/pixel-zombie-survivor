@@ -1,5 +1,5 @@
-import { GEAR, POTIONS, TIER_COLORS } from "./data.js?v=3.2.0";
-import { baked, drawBakedFrame } from "./FXManager.js?v=3.2.0";
+import { GEAR, POTIONS, TIER_COLORS } from "./data.js?v=3.2.1";
+import { baked, drawBakedFrame } from "./FXManager.js?v=3.2.1";
 // Valuable drops are never evicted when the pool is saturated; XP and gold are recycled instead.
 export const VALUABLE = new Set(["chest", "rewardChest", "gear", "potion", "key"]);
 export class PickupManager {

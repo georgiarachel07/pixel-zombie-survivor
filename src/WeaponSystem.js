@@ -1,7 +1,7 @@
-import { WEAPONS, PASSIVES, WEAPON_FAMILY } from "./data.js?v=3.2.0";
-import { inArc, inThrust } from "./Combat.js?v=3.2.0";
-import { drawHeldWeapon, drawRobot, drawChainsaw, drawBuckler } from "./WeaponVisuals.js?v=3.2.0";
-import { SLASH_FACING } from "./FXManager.js?v=3.2.0";
+import { WEAPONS, PASSIVES, WEAPON_FAMILY } from "./data.js?v=3.2.1";
+import { inArc, inThrust } from "./Combat.js?v=3.2.1";
+import { drawHeldWeapon, drawRobot, drawChainsaw, drawBuckler } from "./WeaponVisuals.js?v=3.2.1";
+import { SLASH_FACING } from "./FXManager.js?v=3.2.1";
 const d_shield = (w) => w.id === "shield";
 export class WeaponSystem {
   // v3.2 online co-op: each system serves one squad member (falls back to the single local player).

@@ -1,4 +1,4 @@
-import { PROLOGUE, STAGE_LORE, DISPATCHES, BLACKBOX, pick } from "./story.js?v=3.2.0";
+import { PROLOGUE, STAGE_LORE, DISPATCHES, BLACKBOX, pick } from "./story.js?v=3.2.1";
 // v3.1 story layer: prologue (first run, replayable from the menu), stage intro banners on deploy and
 // portal transit, a field dispatch at run start, and a black-box log on the result screen.
 export class StoryManager {

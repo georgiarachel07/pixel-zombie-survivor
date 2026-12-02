@@ -18,13 +18,13 @@ import {
   WEAPON_FAMILY,
   FACILITIES,
   facilityCost,
-} from "./data.js?v=3.2.0";
-import { BACKSTORIES } from "./story.js?v=3.2.0";
-import { OnlineSession, PICK_SECONDS, MAX_PLAYERS } from "./net/OnlineSession.js?v=3.2.0";
+} from "./data.js?v=3.2.1";
+import { BACKSTORIES } from "./story.js?v=3.2.1";
+import { OnlineSession, PICK_SECONDS, MAX_PLAYERS } from "./net/OnlineSession.js?v=3.2.1";
 const TEAM_COLORS = ["#ffe08a", "#8de6ff", "#ff9ecf", "#b4f08a"];
-import { voxelFrame, drawVoxel } from "./VoxelModels.js?v=3.2.0";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.2.0";
-import { drawHero, drawEnemySprite } from "./Sprites.js?v=3.2.0";
+import { voxelFrame, drawVoxel } from "./VoxelModels.js?v=3.2.1";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.2.1";
+import { drawHero, drawEnemySprite } from "./Sprites.js?v=3.2.1";
 export const clock = (t) =>
   `${Math.floor(Math.max(0, t) / 60)
     .toString()
