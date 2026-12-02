@@ -1,5 +1,6 @@
-import { segmentRect } from "./Combat.js?v=3.2.2";
-import { baked, drawBakedFrame } from "./FXManager.js?v=3.2.2";
+import { segmentRect } from "./Combat.js?v=3.3.0";
+import { STAGES } from "./data.js?v=3.3.0";
+import { baked, drawBakedFrame } from "./FXManager.js?v=3.3.0";
 // Deterministic per-cell noise for stage layout (same city every run, no Math.random in build()).
 const hash2 = (x, y) => Math.abs(Math.sin(x * 127.1 + y * 311.7) * 43758.5453) % 1;
 export const CITY_ROADS = [1088, 1568, 2048, 2528, 3008];
@@ -29,7 +30,10 @@ export const PROPS = {
 };
 export class World {
   constructor(stage, seed = (Math.random() * 2 ** 31) | 0) {
-    this.stage = stage;
+    // v3.3: a biome variant (frost, anomaly) reuses another map generator ("layout") with its own look
+    this.biome = stage;
+    this.variant = STAGES[stage] || {};
+    this.stage = this.variant.layout || stage;
     this.seed = seed;
     this.grid = Array.from({ length: COLS * COLS }, () => []);
     this.portals = [];
@@ -422,6 +426,11 @@ export class World {
           o.dynamic &&
           Math.hypot(p.x - o.x - o.w / 2, p.y - o.y - o.h / 2) < 72,
       ) || this.obstacles.find((o) => o.active && o.kind === "portal" && Math.hypot(p.x - o.x - o.w / 2, p.y - o.y - o.h / 2) < 72);
+    if (o?.expedition) {
+      // v3.3 boss portal: no key needed — the warden's death opened it
+      g.expedition?.usePortal?.();
+      return true;
+    }
     if (!o) {
       // Interaction is intentionally silent away from a portal. This prevents
       // key pickup and stray F presses from producing a misleading error.
@@ -468,7 +477,7 @@ export class World {
         }
         continue;
       }
-      o.state = d < 72 && p.keys > 0 ? "ready" : "dormant";
+      o.state = o.expedition || (d < 72 && p.keys > 0) ? "ready" : "dormant";
       if (d < best) {
         best = d;
         nearest = o;
@@ -523,7 +532,7 @@ export class World {
   update(dt, g) {
     // v3.2: every squad member can carry keys and stabilise a portal with F.
     for (const m of g.members || [{ player: g.player, input: g.input }]) {
-      if (m.player.keys > 0) this.spawnPortalNear(m.player, g);
+      if (m.player.keys > 0 && !g.expedition) this.spawnPortalNear(m.player, g);
       if (m.input?.interact) {
         this.interact(g, m.player);
         m.input.interact = false;
@@ -711,7 +720,7 @@ export class World {
         ctx.strokeRect(x - 9, y, 24, 12);
       }
     for (let o of this.obstacles) {
-      if (!o.active) continue;
+      if (!o.active || o.custom) continue;
       let x = o.x - cx,
         y = o.y - cy;
       if (x < -90 || y < -90 || x > w + 60 || y > h + 60) continue;
@@ -774,13 +783,17 @@ export class World {
             scale: open ? 1.25 + Math.sin(time * 20) * 0.05 : ready ? 1.05 : 0.85,
           });
         } else {
-          // Fallback before the PixelFX frames are baked (or without a DOM).
-          ctx.fillStyle = "#312b4e";
-          ctx.fillRect(x, y - 12, o.w, o.h + 12);
-          ctx.fillStyle = o.unlocked ? "#8de6e0" : "#d6b36b";
-          ctx.fillRect(x + 4, y - 8, o.w - 8, 5);
-          ctx.fillStyle = o.unlocked ? "#d6ffff" : "#5b4a58";
-          ctx.fillRect(x + o.w / 2 - 3, y - 6, 6, 10);
+          // Fallback before the PixelFX frames are baked: a transparent ring vortex (no backing box).
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          for (let i = 0; i < 4; i++) {
+            ctx.strokeStyle = i % 2 ? "rgba(141,230,224,0.55)" : "rgba(170,120,255,0.55)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(gx, gy - 14, 6 + i * 4 + Math.sin(time * 4 + i) * 1.5, 12 + i * 5, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
         }
         if (o.state === "ready" && ((time * 3) | 0) % 2 === 0) {
           ctx.fillStyle = "#d6ffff";
@@ -1034,6 +1047,28 @@ export class World {
     ctx.fillText(`PORTAL ${dist}m`, Math.max(4, Math.min(w - 50, ax - 20)), Math.max(10, Math.min(h - 4, ay + 16)));
   }
   drawAtmosphere(ctx, cx, cy, w, h, time) {
+    const v = this.variant;
+    if (v.tint) {
+      ctx.fillStyle = v.tint;
+      ctx.fillRect(0, 0, w, h);
+    }
+    if (v.snow) {
+      ctx.fillStyle = "#eef8ff";
+      for (let i = 0; i < 70; i++) {
+        const sx = (((i * 97.3 + time * (14 + (i % 5) * 4)) % (w + 20)) + w) % (w + 20) - 10,
+          sy = (((i * 53.7 + time * (26 + (i % 7) * 5)) % (h + 20)) + h) % (h + 20) - 10;
+        ctx.fillRect(Math.round(sx), Math.round(sy), i % 3 ? 1 : 2, i % 3 ? 1 : 2);
+      }
+    }
+    if (v.stars) {
+      for (let i = 0; i < 60; i++) {
+        const sx = ((i * 131.7 - cx * 0.15) % w + w) % w,
+          sy = ((i * 71.3 - cy * 0.15) % h + h) % h,
+          tw = 0.4 + 0.6 * Math.abs(Math.sin(time * (1 + (i % 4)) + i));
+        ctx.fillStyle = `rgba(${200 + (i % 3) * 20},${190 + (i % 5) * 10},255,${tw})`;
+        ctx.fillRect(Math.round(sx), Math.round(sy), i % 9 ? 1 : 2, i % 9 ? 1 : 2);
+      }
+    }
     if (this.stage === "city")
       for (let i = 0; i < 16; i++) {
         let x = (i * 97 + time * (6 + (i % 3) * 3) - cx * 0.15) % w,

@@ -18,13 +18,14 @@ import {
   WEAPON_FAMILY,
   FACILITIES,
   facilityCost,
-} from "./data.js?v=3.2.2";
-import { BACKSTORIES } from "./story.js?v=3.2.2";
-import { OnlineSession, PICK_SECONDS, MAX_PLAYERS } from "./net/OnlineSession.js?v=3.2.2";
+} from "./data.js?v=3.3.0";
+import { BACKSTORIES, DATAPADS } from "./story.js?v=3.3.0";
+import { OnlineSession, PICK_SECONDS, MAX_PLAYERS } from "./net/OnlineSession.js?v=3.3.0";
+import { NODE_TYPES, ESSENCES, ESSENCE_RARITY } from "./data.js?v=3.3.0";
 const TEAM_COLORS = ["#ffe08a", "#8de6ff", "#ff9ecf", "#b4f08a"];
-import { voxelFrame, drawVoxel } from "./VoxelModels.js?v=3.2.2";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.2.2";
-import { drawHero, drawEnemySprite } from "./Sprites.js?v=3.2.2";
+import { voxelFrame, drawVoxel } from "./VoxelModels.js?v=3.3.0";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.3.0";
+import { drawHero, drawEnemySprite } from "./Sprites.js?v=3.3.0";
 export const clock = (t) =>
   `${Math.floor(Math.max(0, t) / 60)
     .toString()
@@ -38,7 +39,7 @@ export class UI {
     this.hud = document.querySelector("#hud");
     this.hero = "soldier";
     this.stage = "forest";
-    this.mode = "quick";
+    this.mode = "expedition";
     this.lastLoadout = "";
     document.querySelector("#pause").onclick = () => game.togglePause();
     document.querySelector("#music").onclick = async () => {
@@ -90,12 +91,13 @@ export class UI {
     document.querySelector("#command").hidden = true;
     document.querySelector("#arena").classList.remove("playing", "expanded");
     this.show(
-      `<div class="menu"><div class="eyeline">NO RESCUE IS COMING</div><h1>DEADWOOD<br><span>SIGNAL.</span></h1><p class="intro">The last transmission went silent.<br>Now the dead are listening.<br>Build your arsenal. Survive the night.</p><div class="menu-actions"><button class="primary" id="deploy">DEPLOY SURVIVOR →</button><button id="shop">UPGRADE SHOP</button><button id="guide">FIELD GUIDE</button><button id="journal">FIELD JOURNAL · ${Object.keys(g.save.data.journal).filter((k) => JOURNAL[k]).length}/${Object.keys(JOURNAL).length}</button><button id="evac">EVACUATION CENTER · ${g.save.data.evac?.rescued || 0} SHELTERED</button><button id="settings">SETTINGS</button><button id="prologue">PROLOGUE</button><button id="coop">ONLINE CO-OP${this.session && this.session.phase === "lobby" ? " · ROOM " + this.session.code : ""}</button></div><div class="meta-line">${g.save.data.runs} RUNS &nbsp; / &nbsp; <b>${g.save.data.gold} GOLD</b> &nbsp; / &nbsp; BEST ${g.save.data.bestKills} KILLS</div></div>`,
+      `<div class="menu"><div class="eyeline">NO RESCUE IS COMING</div><h1>DEADWOOD<br><span>SIGNAL.</span></h1><p class="intro">The last transmission went silent.<br>Now the dead are listening.<br>Build your arsenal. Survive the night.</p><div class="menu-actions"><button class="primary" id="deploy">DEPLOY SURVIVOR →</button><button id="shop">UPGRADE SHOP</button><button id="guide">FIELD GUIDE</button><button id="journal">FIELD JOURNAL · ${Object.keys(g.save.data.journal).filter((k) => JOURNAL[k]).length}/${Object.keys(JOURNAL).length}</button><button id="evac">EVACUATION CENTER · ${g.save.data.evac?.rescued || 0} SHELTERED</button><button id="settings">SETTINGS</button><button id="prologue">PROLOGUE</button><button id="codex">CODEX</button><button id="coop">ONLINE CO-OP${this.session && this.session.phase === "lobby" ? " · ROOM " + this.session.code : ""}</button></div><div class="meta-line">${g.save.data.runs} RUNS &nbsp; / &nbsp; <b>${g.save.data.gold} GOLD</b> &nbsp; / &nbsp; BEST ${g.save.data.bestKills} KILLS</div></div>`,
     );
     this.overlay.querySelector("#deploy").onclick = () => this.select();
     this.overlay.querySelector("#shop").onclick = () => this.shop();
     this.overlay.querySelector("#guide").onclick = () => this.guide();
     this.overlay.querySelector("#coop").onclick = () => this.lobby();
+    this.overlay.querySelector("#codex").onclick = () => this.codex();
     this.overlay.querySelector("#journal").onclick = () => this.journal();
     this.overlay.querySelector("#evac").onclick = () => this.evacCenter();
     this.overlay.querySelector("#prologue").onclick = () => g.story.prologue(() => this.menu());
@@ -661,6 +663,282 @@ export class UI {
       }, 250);
     }
   }
+  /**
+   * v3.3 non-pausing level-up dock (left side). The fight never stops: click a card or press 1 / 2 / 3.
+   * Queued level-ups stack (badge). A new weapon then offers a quick "who carries it?" row (1–4, auto in 6 s).
+   */
+  dock(force = false) {
+    const g = this.game,
+      el = document.querySelector("#level-dock");
+    if (!el) return;
+    const m = g.local,
+      // panels (stations, essences, chart) take the screen; the dock waits until they close
+      live = m && !m.player.dead && (g.state === "playing" || g.state === "upgrade") && !this.overlay.childElementCount;
+    let html = "";
+    if (live && this.dockAssign) {
+      const a = this.dockAssign;
+      if (performance.now() > a.until) {
+        this.dockAssign = null;
+        return this.dock(true);
+      }
+      const squad = [{ id: "player", name: "You" }, ...(g.pets?.all() || [])].slice(0, 4),
+        cur = a.w?.mount;
+      a.squad = squad;
+      html = `<div class="dock-head"><b>WHO CARRIES IT?</b><small>${WEAPONS[a.id]?.name || ""} · auto in ${Math.ceil((a.until - performance.now()) / 1000)}s</small></div>${squad
+        .map((c, i) => `<button class="dock-card mini ${c.id === cur ? "on" : ""}" data-mount="${i}"><kbd>${i + 1}</kbd><span>${c.name}${c.id === cur ? " ✓" : ""}</span></button>`)
+        .join("")}`;
+    } else if (live) {
+      let offer = null,
+        queue = 0;
+      if (g.isGuest) {
+        offer = g.net?.offer?.choices;
+        queue = g.net?.offer?.queue || 0;
+      } else if (m.pendingPicks > 0) {
+        if (!m.offer) m.offer = m.weapons.choices();
+        offer = m.offer;
+        queue = m.pendingPicks;
+      }
+      if (offer?.length)
+        html = `<div class="dock-head"><b>LEVEL UP${queue > 1 ? ` <i class="dock-q">×${queue}</i>` : ""}</b><small>Keep moving · press 1 / 2 / 3</small></div>${offer
+          .slice(0, 3)
+          .map(
+            (c, i) =>
+              `<button class="dock-card t-${c.type}" data-pick="${i}"><kbd>${i + 1}</kbd><canvas width="16" height="16" data-icon="${c.type}:${c.id || ""}"></canvas><span><b>${c.name}</b><small>${c.type.toUpperCase()} · LV ${c.level}</small></span></button>`,
+          )
+          .join("")}`;
+    }
+    if (!force && html === this.lastDock) return;
+    this.lastDock = html;
+    el.hidden = !html;
+    el.innerHTML = html;
+    for (const cv of el.querySelectorAll("canvas[data-icon]")) drawIcon(cv, cv.dataset.icon);
+    for (const b of el.querySelectorAll("[data-pick]")) b.onclick = () => this.dockKey(+b.dataset.pick + 1);
+    for (const b of el.querySelectorAll("[data-mount]")) b.onclick = () => this.dockKey(+b.dataset.mount + 1);
+  }
+  /** Hotkeys 1–4 (and dock clicks). */
+  dockKey(n) {
+    const g = this.game,
+      m = g.local;
+    if (!m || m.player.dead || n < 1) return false;
+    const i = n - 1;
+    if (this.dockAssign) {
+      const a = this.dockAssign,
+        c = a.squad?.[i];
+      if (!c) return false;
+      if (g.isGuest) g.net?.sendMount(a.id, c.id);
+      else if (a.w) g.pets.assign(a.w, c.id);
+      g.toast(`${WEAPONS[a.id]?.name.toUpperCase()} → ${c.id === "player" ? "YOU" : c.name.toUpperCase()}`, 1.6, true);
+      this.dockAssign = null;
+      this.dock(true);
+      return true;
+    }
+    let c;
+    if (g.isGuest) {
+      c = g.net?.offer?.choices?.[i];
+      if (!c) return false;
+      g.net.sendPick(i);
+      const isNew = c.type === "weapon" && !g.weapons.weapons.some((w) => w.id === c.id);
+      if (isNew && c.id !== "robotSword" && c.id !== "robotGun") this.dockAssign = { id: c.id, until: performance.now() + 6000 };
+    } else {
+      if (!(m.pendingPicks > 0)) return false;
+      if (!m.offer) m.offer = m.weapons.choices();
+      c = m.offer[i];
+      if (!c) return false;
+      const w = g.applyPick(m, c);
+      if (w && g.pets && w.mount !== "self") this.dockAssign = { id: c.id, w, until: performance.now() + 6000 };
+    }
+    g.audio.effect("coin");
+    g.fx.ring?.(g.player.x, g.player.y, 22, "#a3e635", 0.35);
+    this.update(true);
+    this.dock(true);
+    return true;
+  }
+  /**
+   * v3.3 Expedition star chart (Shape of Dreams-style constellation). Cleared nodes are lit, the current
+   * node pulses, and only nodes linked from it can be chosen. In co-op the host charts the route.
+   */
+  chart() {
+    const g = this.game,
+      X = g.expedition;
+    if (!X) return;
+    const map = X.map,
+      can = new Set(map.choices().map((n) => n.id)),
+      chooser = !g.isGuest,
+      W = 560,
+      H = 300,
+      L = map.layers.length,
+      pos = (n) => [30 + n.x * (W - 60), H - 24 - (n.layer / (L - 1)) * (H - 48)];
+    let lines = "",
+      nodes = "";
+    for (const n of map.nodes)
+      for (const id of n.next) {
+        const m = map.get(id),
+          [x1, y1] = pos(n),
+          [x2, y2] = pos(m),
+          lit = n.done && (m.done || can.has(m.id));
+        lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${lit ? "lit" : ""}"/>`;
+      }
+    for (const n of map.nodes) {
+      const [x, y] = pos(n),
+        t = NODE_TYPES[n.type],
+        cls = n.done ? "done" : can.has(n.id) ? "open" : n.id === map.current ? "cur" : "";
+      nodes += `<g class="node ${cls}" data-node="${n.id}" transform="translate(${x},${y})"><circle r="${n.type === "boss" ? 15 : 11}" style="--c:${t.color}"/><text y="4">${t.icon}</text></g>`;
+    }
+    const stars = Array.from({ length: 50 }, (_, i) => `<rect x="${(i * 97.3) % W}" y="${(i * 53.1) % H}" width="${i % 7 ? 1 : 2}" height="${i % 7 ? 1 : 2}" class="star" style="animation-delay:${(i % 9) * 0.3}s"/>`).join("");
+    this.show(
+      `<div class="panel star-chart"><div class="chart-head"><div><span class="tiny">SECTOR ${X.sector} / ${X.sectors}${X.loop ? ` · RIFT LOOP ${X.loop}` : ""} · ${STAGES[X.biome]?.name || X.biome}</span><h2>Star chart</h2></div><div class="chart-stats"><span>◆ ${g.shards || 0} SHARDS</span><span>● ${Math.floor(g.runGold)} GOLD</span><span>LV ${g.player.level}${g.player.capped ? " MAX" : ""}</span></div></div>
+      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Star chart">${stars}${lines}${nodes}</svg>
+      <div class="chart-info" id="chart-info">${chooser ? "Choose a lit node to travel there. Hover a node to read it." : "The host is charting the route…"}</div>
+      <div class="chart-legend">${Object.entries(NODE_TYPES).map(([id, t]) => `<span><b style="color:${t.color}">${t.icon}</b> ${t.name}</span>`).join("")}</div>
+      <div class="menu-actions"><button id="chart-ess">ESSENCES [TAB]</button></div></div>`,
+      false,
+    );
+    const info = this.overlay.querySelector("#chart-info");
+    for (const el of this.overlay.querySelectorAll(".node")) {
+      const n = map.get(+el.dataset.node),
+        t = NODE_TYPES[n.type];
+      el.onmouseenter = () => (info.innerHTML = `<b style="color:${t.color}">${t.icon} ${t.name}</b> — ${t.desc}${can.has(n.id) && chooser ? " <i>Click to travel.</i>" : ""}`);
+      if (chooser && can.has(n.id))
+        el.onclick = () => {
+          g.audio.effect("portal");
+          X.choose(n.id);
+        };
+    }
+    this.overlay.querySelector("#chart-ess").onclick = () => this.essences(() => this.chart());
+  }
+  /** After the final sector boss: extract (victory) or loop the Rift. */
+  finale() {
+    const g = this.game,
+      X = g.expedition,
+      host = !g.isGuest;
+    this.show(
+      `<div class="panel finale" style="max-width:520px"><span class="tiny">${X.loop ? `RIFT LOOP ${X.loop} CLEARED` : "ALL SECTORS CLEARED"}</span><h2>The way out — or the way down.</h2><p>Evac is standing by. Or loop the Rift: back to Sector 1, enemies and bosses far stronger, and <b>no level cap</b> for your build.</p><div class="menu-actions">${host ? `<button class="primary" id="fin-extract">COMPLETE THE EXTRACTION · VICTORY</button><button id="fin-loop">ENTER THE RIFT LOOP ↻</button>` : "<p class='muted'>The host is deciding…</p>"}</div></div>`,
+    );
+    this.overlay.querySelector("#fin-extract")?.addEventListener("click", () => X.extract());
+    this.overlay.querySelector("#fin-loop")?.addEventListener("click", () => X.enterLoop());
+  }
+  /** Station panels: forge, shrine, merchant, altar. Actions go through Expedition.eventAction. */
+  station(type) {
+    const g = this.game,
+      X = g.expedition,
+      m = g.local,
+      t = NODE_TYPES[type],
+      act = (a, arg) => {
+        const msg = g.isGuest ? (g.net?.sendEvent(a, arg), "…") : X.eventAction(m, a, arg);
+        if (msg === null) g.toast("NOT ENOUGH SHARDS / GOLD, OR ALREADY USED", 2, true);
+        else {
+          if (msg !== "…") g.toast(msg, 2.5, true);
+          g.audio.effect("chest");
+        }
+        setTimeout(() => this.station(type), g.isGuest ? 250 : 0);
+      };
+    const used = X.used?.[m.slot || 0] || {};
+    let body = "";
+    if (type === "forge")
+      body =
+        `<p>Rift Shards: <b>${g.shards || 0}</b>. Upgrade costs 2 shards (level 5 evolves). Refine an Essence into a higher rarity for 3 shards.</p><div class="station-grid">` +
+        g.weapons.weapons.map((w) => `<button data-a="upgrade" data-arg="${w.id}" ${w.level >= 5 || (g.shards || 0) < 2 ? "disabled" : ""}><b>${WEAPONS[w.id].name}</b><small>LV ${w.level}${w.evolved ? " ★" : ""} → ${Math.min(5, w.level + 1)}</small></button>`).join("") +
+        (m.essences || []).map((id) => `<button data-a="refine" data-arg="${id}" ${(g.shards || 0) < 3 || ESSENCES[id].rarity === "legendary" ? "disabled" : ""}><b style="color:${ESSENCE_RARITY[ESSENCES[id].rarity].color}">Refine ${ESSENCES[id].name}</b><small>${ESSENCES[id].rarity}</small></button>`).join("") +
+        `</div>`;
+    else if (type === "shrine")
+      body = used.shrine
+        ? `<p>The shrine's light has faded for you.</p>`
+        : `<p>Choose one gift.</p><div class="station-grid"><button data-a="heal"><b>Restore</b><small>Full HP and shields for the whole squad</small></button><button data-a="bless"><b>Blessing</b><small>+12% damage · level cap +3</small></button><button data-a="curse"><b style="color:#c9a6ff">Cursed Bargain</b><small>-22% max HP → a Legendary Essence</small></button></div>`;
+    else if (type === "merchant")
+      body =
+        `<p>Gold: <b>${Math.floor(g.runGold)}</b></p><div class="station-grid">` +
+        X.stock()
+          .map((it, i) => {
+            const sold = X.sold?.includes(i),
+              name = it.kind === "essence" ? ESSENCES[it.id].name : POTIONS[it.id]?.name || it.id,
+              col = it.kind === "essence" ? ESSENCE_RARITY[ESSENCES[it.id].rarity].color : "#e8806c",
+              desc = it.kind === "essence" ? ESSENCES[it.id].desc : POTIONS[it.id]?.desc || "Potion";
+            return `<button data-a="buy" data-arg="${i}" ${sold || g.runGold < it.price ? "disabled" : ""}><b style="color:${col}">${name}</b><small>${desc}</small><i>${sold ? "SOLD" : it.price + " gold"}</i></button>`;
+          })
+          .join("") +
+        `</div>`;
+    else if (type === "altar")
+      body = `<p>The altar hungers.</p><div class="station-grid"><button data-a="blood" ${used.altarBlood ? "disabled" : ""}><b style="color:#ff6b6b">Blood offering</b><small>Lose 35% of your current HP → an Epic Essence</small></button><button data-a="tithe" ${used.altarShard || (g.shards || 0) < 2 ? "disabled" : ""}><b style="color:#c9a6ff">Shard tithe</b><small>2 Rift Shards → a Rare Essence</small></button></div>`;
+    this.show(`<div class="panel station"><div class="panel-head"><div><span class="tiny">${t.icon} ${t.name.toUpperCase()}</span><h2>${t.name}</h2></div><button id="st-close">Leave</button></div>${body}<div class="menu-actions"><button id="st-ess">ESSENCES [TAB]</button></div></div>`);
+    for (const b of this.overlay.querySelectorAll("[data-a]")) b.onclick = () => act(b.dataset.a, b.dataset.a === "buy" ? +b.dataset.arg : b.dataset.arg);
+    this.overlay.querySelector("#st-close").onclick = () => (this.overlay.innerHTML = "");
+    this.overlay.querySelector("#st-ess").onclick = () => this.essences(() => this.station(type));
+  }
+  /**
+   * Essence satchel [TAB]: socket gems into weapons (3 sockets each) and rearrange them any time.
+   * Click a gem in the satchel, then a weapon to socket it; click a socketed gem to take it out.
+   */
+  essences(back = null) {
+    const g = this.game,
+      m = g.local;
+    if (!m) return;
+    const inv = m.essences || [],
+      sel = this.essSel ?? -1,
+      gem = (id, extra = "") => {
+        const e = ESSENCES[id],
+          c = ESSENCE_RARITY[e.rarity].color;
+        return `<span class="gem" style="--c:${c}" title="${e.name} — ${e.desc}" ${extra}>${e.name}<small>${e.desc}</small></span>`;
+      };
+    this.show(
+      `<div class="panel essences"><div class="panel-head"><div><span class="tiny">MEMORIES OF THE RIFT</span><h2>Essences</h2></div><button id="es-close">Close [TAB]</button></div>
+      <p class="muted">Each weapon holds up to 3 Essences. ${sel >= 0 ? "<b>Now click a weapon to socket the selected gem.</b>" : "Select a gem from your satchel, then a weapon."}</p>
+      <div class="ess-weapons">${g.weapons.weapons
+        .map(
+          (w) =>
+            `<div class="ess-weapon" data-w="${w.id}"><b>${WEAPONS[w.id].name}</b><small>LV ${w.level}${w.evolved ? " ★" : ""}</small><div class="sockets">${[0, 1, 2]
+              .map((s) => (w.mods?.[s] ? gem(w.mods[s], `data-un="${w.id}:${s}"`) : `<span class="socket empty">empty</span>`))
+              .join("")}</div></div>`,
+        )
+        .join("")}</div>
+      <h3>Satchel</h3><div class="ess-inv">${inv.length ? inv.map((id, i) => gem(id, `data-i="${i}" class="gem ${i === sel ? "sel" : ""}"`)).join("") : "<p class='muted'>No loose Essences. Elites, bosses, merchants and altars give them.</p>"}</div></div>`,
+    );
+    const act = (a, arg) => {
+      const msg = g.isGuest ? (g.net?.sendEvent(a, arg), "…") : g.expedition ? g.expedition.eventAction(m, a, arg) : null;
+      if (msg && msg !== "…") g.toast(msg, 2, true);
+      this.essSel = -1;
+      setTimeout(() => this.essences(back), g.isGuest ? 250 : 0);
+    };
+    for (const el of this.overlay.querySelectorAll("[data-i]"))
+      el.onclick = (e) => {
+        e.stopPropagation();
+        this.essSel = +el.dataset.i;
+        this.essences(back);
+      };
+    for (const el of this.overlay.querySelectorAll("[data-un]"))
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const [w, s] = el.dataset.un.split(":");
+        act("unsocket", { w, s: +s });
+      };
+    for (const el of this.overlay.querySelectorAll("[data-w]"))
+      el.onclick = () => {
+        if (sel >= 0) act("socket", { i: sel, w: el.dataset.w });
+      };
+    this.overlay.querySelector("#es-close").onclick = () => {
+      this.essSel = -1;
+      if (back) back();
+      else this.overlay.innerHTML = "";
+    };
+  }
+  toggleEssences() {
+    if (this.overlay.querySelector(".essences")) {
+      this.essSel = -1;
+      if (this.game.state === "chart") return this.chart();
+      this.overlay.innerHTML = "";
+    } else if (this.game.expedition && !this.overlay.querySelector(".cutscene")) this.essences(this.game.state === "chart" ? () => this.chart() : null);
+  }
+  /** v3.3 Codex: lifetime Expedition progress and the data-pads you've found. */
+  codex() {
+    const g = this.game,
+      c = g.save.data.codex || { pads: [] },
+      stat = (v, l) => `<div><strong>${v || 0}</strong><small>${l}</small></div>`;
+    this.show(
+      `<div class="panel codex"><div class="panel-head"><div><span class="tiny">EXPEDITION RECORDS</span><h2>Codex</h2></div><button id="back">Back</button></div><div class="result-stats">${stat(c.runs, "EXPEDITIONS")}${stat(c.sectors, "SECTORS CLEARED")}${stat(c.bosses, "WARDENS SLAIN")}${stat(c.loops, "RIFT LOOPS")}${stat(c.extracted, "EXTRACTIONS")}${stat(c.essences, "ESSENCES FOUND")}</div><h3>Data-pads · ${c.pads.length}/${Object.keys(DATAPADS).length}</h3><div class="codex-pads">${Object.entries(DATAPADS)
+        .map(([id, p]) => (c.pads.includes(id) ? `<div class="pad"><b>${p.title}</b><p>${p.text}</p></div>` : `<div class="pad locked"><b>??? · undiscovered</b><p>Found in Expedition arenas.</p></div>`))
+        .join("")}</div></div>`,
+    );
+    this.overlay.querySelector("#back").onclick = () => this.menu();
+  }
   /** Co-op: shown after you pick while teammates are still choosing. */
   waiting(net) {
     const g = this.game;
@@ -737,7 +1015,7 @@ export class UI {
     document.querySelector("#command").hidden = true;
     document.querySelector("#arena").classList.remove("playing");
     this.show(
-      `<div class="panel" style="max-width:550px"><span class="tiny">${won ? "TRANSMISSION RECEIVED" : extracted ? "EVACUATION CONFIRMED" : "SIGNAL LOST"}</span><h2>${won ? "You survived the night." : extracted ? "Live to fight again." : "The forest remembers."}</h2><p>${g.player.hero.name} · ${STAGES[g.world.stage].name} · ${g.mode.name}</p><div class="result-stats"><div><strong>${g.kills}</strong><small>ELIMINATIONS</small></div><div><strong>${clock(g.time)}</strong><small>SURVIVED</small></div><div><strong>+${Math.floor(g.runGold)}</strong><small>GOLD BANKED</small></div></div><p class="blackbox">${g.blackbox || ""}</p>${g.rescue ? `<p class="muted">Survivors evacuated this run: <b>${g.rescue.delivered}</b> · Evac Center shelters ${g.save.data.evac?.rescued || 0} · Scrap ${g.save.data.evac?.scrap || 0}</p>` : ""}<div class="menu-actions">${this.session && this.session.phase === "lobby" ? '<button class="primary" id="to-lobby">BACK TO SQUAD LOBBY →</button>' : ""}<button class="${this.session && this.session.phase === "lobby" ? "" : "primary"}" id="retry">DEPLOY AGAIN →</button><button id="to-evac">EVACUATION CENTER</button><button id="home">MAIN MENU</button></div><p>Created by Georgia Rachel · ${g.save.available ? "Progress saved on this device." : "Browser storage unavailable. Keep this tab open to retain progress."}</p></div>`,
+      `<div class="panel" style="max-width:550px"><span class="tiny">${won ? "TRANSMISSION RECEIVED" : extracted ? "EVACUATION CONFIRMED" : "SIGNAL LOST"}</span><h2>${won ? "You survived the night." : extracted ? "Live to fight again." : "The forest remembers."}</h2><p>${g.player.hero.name} · ${STAGES[g.world.biome || g.world.stage].name} · ${g.mode.name}</p><div class="result-stats"><div><strong>${g.kills}</strong><small>ELIMINATIONS</small></div><div><strong>${clock(g.time)}</strong><small>SURVIVED</small></div><div><strong>+${Math.floor(g.runGold)}</strong><small>GOLD BANKED</small></div></div><p class="blackbox">${g.blackbox || ""}</p>${g.rescue ? `<p class="muted">Survivors evacuated this run: <b>${g.rescue.delivered}</b> · Evac Center shelters ${g.save.data.evac?.rescued || 0} · Scrap ${g.save.data.evac?.scrap || 0}</p>` : ""}<div class="menu-actions">${this.session && this.session.phase === "lobby" ? '<button class="primary" id="to-lobby">BACK TO SQUAD LOBBY →</button>' : ""}<button class="${this.session && this.session.phase === "lobby" ? "" : "primary"}" id="retry">DEPLOY AGAIN →</button><button id="to-evac">EVACUATION CENTER</button><button id="home">MAIN MENU</button></div><p>Created by Georgia Rachel · ${g.save.available ? "Progress saved on this device." : "Browser storage unavailable. Keep this tab open to retain progress."}</p></div>`,
     );
     this.overlay.querySelector("#retry").onclick = () => this.select();
     this.overlay.querySelector("#to-lobby")?.addEventListener("click", () => this.lobby());
@@ -859,7 +1137,7 @@ export class UI {
     document.querySelector("#kills").textContent =
       g.modeId === "speedrun" ? `${g.kills}/1000` : g.kills;
     document.querySelector("#gold").textContent = Math.floor(g.runGold);
-    document.querySelector("#level").textContent = `LV ${p.level}`;
+    document.querySelector("#level").textContent = `LV ${p.level}${p.capped ? " · MAX" : ""}`;
     document.querySelector("#xp-fill").style.width =
       `${Math.min(100, (100 * p.xp) / p.need)}%`;
     let key =
@@ -888,6 +1166,7 @@ export class UI {
     this.gearSlots(p);
     this.minimap();
     this.teamHud();
+    this.dock();
     const bosses = g.enemies.pool.filter((e) => e.active && (e.boss || e.half)),
       el = document.querySelector("#boss-hud");
     el.hidden = !bosses.length;
@@ -905,13 +1184,44 @@ export class UI {
     skill.disabled = g.skills.cooldown > 0;
     skill.setAttribute("aria-label", skill.textContent);
     document.querySelector("#command").textContent = `[Q] Stance: ${g.stance === "hunt" ? "HUNT" : "GUARD"}`;
-    document.querySelector("#interact").textContent =
-      `[F] Activate portal · ${p.keys} keys`;
+    document.querySelector("#interact").textContent = g.expedition ? `[F] Interact · ◆ ${g.shards || 0} shards` : `[F] Activate portal · ${p.keys} keys`;
     document.querySelector("#mission-info").textContent =
-      `${STAGES[g.world.stage].name} · RUN ${clock(g.time)} · ${g.time >= g.mode.duration ? "FINAL BOSS" : "NEXT BOSS " + clock(g.director.nextSpawn)}${p.fireBuff > 0 ? " · RAPID FIRE" : ""}${p.immunity > 0 ? " · IMMUNE" : ""}${g.net ? " · " + g.net.statusLabel() : ""}`;
+      `${g.expedition ? g.expedition.hudLine() : `${STAGES[g.world.biome || g.world.stage].name} · RUN ${clock(g.time)} · ${g.time >= g.mode.duration ? "FINAL BOSS" : "NEXT BOSS " + clock(g.director.nextSpawn)}`}${p.fireBuff > 0 ? " · RAPID FIRE" : ""}${p.immunity > 0 ? " · IMMUNE" : ""}${g.net ? " · " + g.net.statusLabel() : ""}`;
     let dash = document.querySelector("#dash");
     dash.textContent =
       p.dashCooldown > 0 ? Math.ceil(p.dashCooldown) + "s" : "Dash";
   }
 }
 
+
+/** 16×16 pixel icons for dock cards (weapon / passive / class skill / heal / gold). */
+function drawIcon(cv, key) {
+  const ctx = cv.getContext("2d"),
+    [type, id] = key.split(":"),
+    R = (x, y, w, h, c) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(x, y, w, h);
+    };
+  ctx.clearRect(0, 0, 16, 16);
+  const col = WEAPONS[id]?.color || "#a3e635";
+  if (type === "weapon") {
+    R(2, 7, 11, 2, col);
+    R(11, 5, 2, 6, col);
+    R(3, 9, 3, 4, "#5b4a3a");
+    R(12, 6, 3, 1, "#ffffff");
+  } else if (type === "passive") {
+    R(6, 2, 4, 12, "#8de6ff");
+    R(2, 6, 12, 4, "#8de6ff");
+    R(7, 3, 2, 10, "#e8fbff");
+  } else if (type === "class") {
+    R(4, 2, 8, 12, "#ffb05e");
+    R(6, 4, 4, 4, "#fff0bd");
+    R(5, 10, 6, 2, "#c46a2a");
+  } else if (type === "heal") {
+    R(6, 2, 4, 12, "#e8806c");
+    R(2, 6, 12, 4, "#e8806c");
+  } else {
+    R(4, 4, 8, 8, "#e3c26b");
+    R(6, 6, 4, 4, "#fff3b8");
+  }
+}

@@ -57,6 +57,9 @@ export class Save {
         this.data.evac.scrap = Math.max(0, Math.floor(Number(ev.scrap) || 0));
         for (const k in this.data.evac.facilities)
           this.data.evac.facilities[k] = Math.min(5, Math.max(0, Math.floor(Number(ev.facilities?.[k]) || 0)));
+        const cx = d.codex || {},
+          n = (v) => Math.max(0, Math.floor(Number(v) || 0));
+        this.data.codex = { runs: n(cx.runs), sectors: n(cx.sectors), loops: n(cx.loops), bosses: n(cx.bosses), essences: n(cx.essences), extracted: n(cx.extracted), pads: Array.isArray(cx.pads) ? cx.pads.filter((p) => typeof p === "string").slice(0, 64) : [] };
         this.data.story = { prologue: d.story?.prologue === true };
         const st = d.settings || {};
         this.data.settings = {
@@ -95,6 +98,19 @@ export class Save {
     this.data.journal[type] = (this.data.journal[type] || 0) + 1;
     if (first) this.write();
     return first;
+  }
+  /** v3.3 Codex: lifetime Expedition progress across runs and loops. */
+  codexAdd(key, n = 1) {
+    const c = (this.data.codex ||= { runs: 0, sectors: 0, loops: 0, bosses: 0, essences: 0, extracted: 0, pads: [] });
+    c[key] = (c[key] || 0) + n;
+    this.write();
+  }
+  findPad(id) {
+    const c = (this.data.codex ||= { runs: 0, sectors: 0, loops: 0, bosses: 0, essences: 0, extracted: 0, pads: [] });
+    if (c.pads.includes(id)) return false;
+    c.pads.push(id);
+    this.write();
+    return true;
   }
   setting(key, value) {
     this.data.settings[key] = value;

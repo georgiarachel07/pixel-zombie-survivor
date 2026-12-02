@@ -3,22 +3,22 @@
 // same ?v query the game uses so the session and the harness share one copy of each module.)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Player } from "../src/Player.js?v=3.2.2";
-import { EnemyManager } from "../src/EnemyManager.js?v=3.2.2";
-import { WeaponSystem } from "../src/WeaponSystem.js?v=3.2.2";
-import { ClassSkills } from "../src/ClassSkills.js?v=3.2.2";
-import { BossDirector } from "../src/BossDirector.js?v=3.2.2";
-import { PickupManager } from "../src/PickupManager.js?v=3.2.2";
-import { PetManager } from "../src/PetManager.js?v=3.2.2";
-import { RobotManager } from "../src/RobotManager.js?v=3.2.2";
-import { BotManager } from "../src/BotManager.js?v=3.2.2";
-import { RescueManager } from "../src/RescueManager.js?v=3.2.2";
-import { World } from "../src/World.js?v=3.2.2";
-import { Save } from "../src/Save.js?v=3.2.2";
-import { HEROES, MODES, WEAPONS, PETS, POTIONS, GEAR } from "../src/data.js?v=3.2.2";
-import { encodeSnapshot, decodeSnapshot, encodeInput, decodeInput, WEAPON_IDS, HERO_IDS } from "../src/net/NetCodec.js?v=3.2.2";
-import { OnlineSession, RemoteInput, sanitizeProfile, makeCode, MAX_PLAYERS } from "../src/net/OnlineSession.js?v=3.2.2";
-import { roomPeerId } from "../src/net/PeerLink.js?v=3.2.2";
+import { Player } from "../src/Player.js?v=3.3.0";
+import { EnemyManager } from "../src/EnemyManager.js?v=3.3.0";
+import { WeaponSystem } from "../src/WeaponSystem.js?v=3.3.0";
+import { ClassSkills } from "../src/ClassSkills.js?v=3.3.0";
+import { BossDirector } from "../src/BossDirector.js?v=3.3.0";
+import { PickupManager } from "../src/PickupManager.js?v=3.3.0";
+import { PetManager } from "../src/PetManager.js?v=3.3.0";
+import { RobotManager } from "../src/RobotManager.js?v=3.3.0";
+import { BotManager } from "../src/BotManager.js?v=3.3.0";
+import { RescueManager } from "../src/RescueManager.js?v=3.3.0";
+import { World } from "../src/World.js?v=3.3.0";
+import { Save } from "../src/Save.js?v=3.3.0";
+import { HEROES, MODES, WEAPONS, PETS, POTIONS, GEAR } from "../src/data.js?v=3.3.0";
+import { encodeSnapshot, decodeSnapshot, encodeInput, decodeInput, WEAPON_IDS, HERO_IDS } from "../src/net/NetCodec.js?v=3.3.0";
+import { OnlineSession, RemoteInput, sanitizeProfile, makeCode, MAX_PLAYERS } from "../src/net/OnlineSession.js?v=3.3.0";
+import { roomPeerId } from "../src/net/PeerLink.js?v=3.3.0";
 
 const meta = { hp: 0, attack: 0, speed: 0, armor: 0, magnet: 0 };
 const memSave = () => {

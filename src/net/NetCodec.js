@@ -1,8 +1,8 @@
 // v3.2 compact binary snapshots for online co-op. The host encodes the whole battle ~20× per second;
 // guests decode it into the same managers they render with. Positions are u16 at 1/16 px precision.
-import { HEROES, WEAPONS, ENEMY_TYPES, BOSS_TYPES, POTIONS, STAGES, PASSIVES } from "../data.js?v=3.2.2";
+import { HEROES, WEAPONS, ENEMY_TYPES, BOSS_TYPES, POTIONS, STAGES, PASSIVES, ESSENCES } from "../data.js?v=3.3.0";
 
-export const NET_VERSION = 3;
+export const NET_VERSION = 4;
 export const HERO_IDS = HEROES.map((h) => h.id);
 export const WEAPON_IDS = Object.keys(WEAPONS);
 export const ENEMY_IDS = [...Object.keys(ENEMY_TYPES), ...BOSS_TYPES, "bomber", "blaster"];
@@ -10,13 +10,14 @@ export const POTION_IDS = Object.keys(POTIONS);
 export const PASSIVE_IDS = Object.keys(PASSIVES);
 export const STAGE_IDS = Object.keys(STAGES);
 export const MODEL_IDS = ["unit", "hound", "cat", "tortoise", "crow", "golem", "guarddog", "scavenger", "fairy", "fox"];
-export const PICKUP_TYPES = ["xp", "gold", "heal", "rapid", "potion", "gear", "rewardChest", "key", "chest"];
+export const PICKUP_TYPES = ["xp", "gold", "heal", "rapid", "potion", "gear", "rewardChest", "key", "chest", "essence", "shard", "datapad"];
 export const POSES = ["walk", "windup", "attack", "recover", "blink"];
 export const CPOSES = ["idle", "run", "attack"];
 export const MOVE_KINDS = ["lunge", "slam", "blink", "shockwave", "lampslam"];
 export const MOVE_STAGES = ["windup", "active", "recover"];
 export const CIV_STATES = ["trapped", "following", "delivered", "dead"];
-export const STATES = ["playing", "upgrade", "ended", "paused"];
+export const STATES = ["playing", "upgrade", "ended", "paused", "chart", "cutscene"];
+export const ESSENCE_IDS = Object.keys(ESSENCES);
 const POS = 16;
 const q16 = (v) => Math.max(0, Math.min(65535, Math.round(v * POS)));
 const ang8 = (a) => Math.round((((a % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2)) * (255 / (Math.PI * 2))) & 255;
@@ -144,7 +145,7 @@ export function encodeSnapshot(g, tick, fxEvents = []) {
   w.u8(p.level);
   w.f32(p.xp);
   w.f32(p.need);
-  w.u8(idx(STAGE_IDS, g.world.stage));
+  w.u8(idx(STAGE_IDS, g.world.biome || g.world.stage));
   w.u32(g.world.seed >>> 0);
   w.u8(g.director?.index || 0);
   w.f32(g.director?.nextSpawn ?? 0);
@@ -197,7 +198,13 @@ export function encodeSnapshot(g, tick, fxEvents = []) {
       w.u8(x.level | (x.evolved ? 128 : 0));
       w.u8(mountCode(m, x));
       w.u8(x.disabled ? 1 : 0);
+      const mods = x.mods || [];
+      w.u8(mods.length);
+      for (const id of mods) w.u8(idx(ESSENCE_IDS, id));
     }
+    const inv = m.essences || [];
+    w.u8(Math.min(255, inv.length));
+    for (const id of inv.slice(0, 255)) w.u8(idx(ESSENCE_IDS, id));
     const pas = Object.entries(pl.passives || {});
     w.u8(pas.length);
     for (const [id, lv] of pas) {
@@ -312,7 +319,7 @@ export function encodeSnapshot(g, tick, fxEvents = []) {
   for (const q of picks) {
     w.pos(q.x, q.y);
     w.u8(idx(PICKUP_TYPES, q.type));
-    w.u8(q.type === "potion" ? idx(POTION_IDS, q.item) : q.type === "gear" ? (q.slot === "helmet" ? 4 : 0) | (q.tier || 1) : q.type === "xp" ? (q.value >= 5 ? 1 : 0) : 0);
+    w.u8(q.type === "essence" ? idx(ESSENCE_IDS, q.item) : q.type === "potion" ? idx(POTION_IDS, q.item) : q.type === "gear" ? (q.slot === "helmet" ? 4 : 0) | (q.tier || 1) : q.type === "xp" ? (q.value >= 5 ? 1 : 0) : 0);
   }
   // ---- bots ----
   const bots = g.bots?.list || [];
@@ -357,6 +364,16 @@ export function encodeSnapshot(g, tick, fxEvents = []) {
   const gone = (g.world.base || []).reduce((a, o, i) => (o.active ? a : (a.push(i), a)), []);
   w.u16(Math.min(gone.length, 600));
   for (const i of gone.slice(0, 600)) w.u16(i);
+  // ---- v3.3 acid pools + expedition state ----
+  const pools = (g.enemies.pools || []).filter((q) => q.life > 0);
+  w.u8(pools.length);
+  for (const q of pools) {
+    w.pos(q.x, q.y);
+    w.u8(q.r);
+    w.u8(Math.min(255, q.life * 20));
+    w.u8(Math.min(255, q.max * 20));
+  }
+  w.str(g.expedition ? JSON.stringify(g.expedition.netState()) : "");
   // ---- fx events (json) ----
   w.str(fxEvents.length ? JSON.stringify(fxEvents.slice(0, 60)) : "");
   return w.done();
@@ -417,8 +434,12 @@ export function decodeSnapshot(buf) {
     for (let k = r.u8(); k > 0; k--) {
       const id = WEAPON_IDS[r.u8()],
         lv = r.u8();
-      m.weapons.push({ id, level: lv & 127, evolved: !!(lv & 128), mountCode: r.u8(), disabled: !!r.u8() });
+      const wd = { id, level: lv & 127, evolved: !!(lv & 128), mountCode: r.u8(), disabled: !!r.u8(), mods: [] };
+      for (let j = r.u8(); j > 0; j--) wd.mods.push(ESSENCE_IDS[r.u8()]);
+      m.weapons.push(wd);
     }
+    m.essences = [];
+    for (let k = r.u8(); k > 0; k--) m.essences.push(ESSENCE_IDS[r.u8()]);
     m.passives = {};
     for (let k = r.u8(); k > 0; k--) {
       const id = PASSIVE_IDS[r.u8()];
@@ -528,7 +549,8 @@ export function decodeSnapshot(buf) {
     [q.x, q.y] = r.pos();
     q.type = PICKUP_TYPES[r.u8()];
     const sub = r.u8();
-    if (q.type === "potion") q.item = POTION_IDS[sub];
+    if (q.type === "essence") q.item = ESSENCE_IDS[sub];
+    else if (q.type === "potion") q.item = POTION_IDS[sub];
     else if (q.type === "gear") {
       q.slot = sub & 4 ? "helmet" : "armor";
       q.tier = sub & 3;
@@ -574,6 +596,17 @@ export function decodeSnapshot(buf) {
   }
   s.gone = [];
   for (let n = r.u16(); n > 0; n--) s.gone.push(r.u16());
+  s.pools = [];
+  for (let n = r.u8(); n > 0; n--) {
+    const q = {};
+    [q.x, q.y] = r.pos();
+    q.r = r.u8();
+    q.life = r.u8() / 20;
+    q.max = r.u8() / 20;
+    s.pools.push(q);
+  }
+  const ex = r.str();
+  s.exp = ex ? JSON.parse(ex) : null;
   const fx = r.str();
   s.fx = fx ? JSON.parse(fx) : [];
   return s;

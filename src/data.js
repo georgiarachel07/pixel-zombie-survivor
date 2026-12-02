@@ -390,6 +390,16 @@ export const SHOP = {
   },
 };
 export const MODES = {
+  // v3.3: Shape of Dreams-style roguelike — chart a route through arena nodes, beat the sector boss,
+  // step through its portal into a new biome, and loop the Rift if you dare.
+  expedition: {
+    name: "Expedition",
+    duration: 1e9,
+    mult: 1.5,
+    pace: 1,
+    expedition: true,
+    desc: "Roguelike run. Pick your path on each sector's star chart — hordes, elites, forges, shrines, merchants, rescues — then kill the sector boss to open its portal. Four sectors, then extract or loop the Rift.",
+  },
   standard: {
     name: "Standard",
     duration: 1200,
@@ -432,6 +442,21 @@ export const STAGES = {
   base: {
     name: "Abandoned Military Base",
     desc: "Industrial rooms and explosive hazard barrels. Shoot barrels to chain blasts.",
+  },
+  // v3.3 hazardous variants (layout = which map generator they reuse)
+  frost: {
+    name: "Rift-Frozen Woods",
+    desc: "A forest locked in rift ice. Frozen dead chill you on contact.",
+    layout: "forest",
+    tint: "rgba(150,205,255,0.16)",
+    snow: true,
+  },
+  anomaly: {
+    name: "Starry Anomaly",
+    desc: "Catacombs folded into the night sky. Stars wheel overhead; the dead don't care.",
+    layout: "dungeon",
+    tint: "rgba(120,80,200,0.2)",
+    stars: true,
   },
   city: {
     name: "Ruined City · Dead Streets",
@@ -480,6 +505,12 @@ export function rollPotion(rand = Math.random, rareOnly = false) {
 }
 // Stateless descriptors keep the hot EnemyManager loop allocation-free while making
 // enemy composition easy to tune per wave.
+/** v3.3 levelling: a hard cap per run and a curve that turns steep after the early game. */
+export const LEVEL_CAP = 30;
+export function xpNeed(level) {
+  const early = Math.floor(9 + level * 5 + level ** 1.35);
+  return level < 8 ? early : Math.floor(early * 1.17 ** (level - 7));
+}
 export const ENEMY_TYPES = {
   normal: { hp: 23, speed: 30, radius: 8, damage: 9, color: "#718e65" },
   thrower: { hp: 30, speed: 25, radius: 8, damage: 8, color: "#a69a6e", range: 175 },
@@ -487,6 +518,19 @@ export const ENEMY_TYPES = {
   runner: { hp: 20, speed: 76, radius: 7, damage: 8, color: "#b87262" },
   tank: { hp: 94, speed: 19, radius: 11, damage: 15, armor: 5, color: "#697a72" },
   exploder: { hp: 35, speed: 38, radius: 8, damage: 26, color: "#c89055" },
+  // v3.3 infected models (biomes: where they shamble in; mutant: appear deeper / later in a run)
+  office: { hp: 25, speed: 31, radius: 8, damage: 9, color: "#c9cdbf" },
+  soldierz: { hp: 40, speed: 29, radius: 8, damage: 11, armor: 2, color: "#5f6e48" },
+  worker: { hp: 34, speed: 28, radius: 8, damage: 10, armor: 1, color: "#5b6f8a", biomes: ["city", "base"] },
+  hazmat: { hp: 32, speed: 27, radius: 8, damage: 9, color: "#c9c24a", acid: 1, biomes: ["base", "city"] },
+  bloater: { hp: 70, speed: 20, radius: 11, damage: 12, color: "#6f7d48", acid: 2 },
+  screamer: { hp: 28, speed: 34, radius: 7, damage: 7, color: "#6e5a7a", scream: true },
+  skeleton: { hp: 20, speed: 40, radius: 7, damage: 8, color: "#d9d4c0", biomes: ["graveyard", "dungeon"] },
+  scorched: { hp: 34, speed: 36, radius: 8, damage: 11, color: "#3b2d24", burn: true, biomes: ["volcano"] },
+  frozen: { hp: 40, speed: 23, radius: 8, damage: 10, color: "#6c8fa3", chill: true, biomes: ["frost"] },
+  armored: { hp: 120, speed: 18, radius: 11, damage: 16, armor: 8, color: "#7d8a8f", mutant: true },
+  sprinter: { hp: 18, speed: 70, radius: 7, damage: 9, color: "#8a3f38", lunge: true, mutant: true },
+  toxic: { hp: 30, speed: 32, radius: 8, damage: 9, color: "#3f6b2e", acid: 1, mutant: true },
 };
 export const BOSS_TYPES = ["panzer", "margwa", "george", "thief", "megaton"];
 export const CLASS_SKILLS = {
@@ -574,6 +618,18 @@ export const DIFFICULTY = {
 };
 // v2.4 Field Journal: entries unlock the first time each zombie or boss is encountered.
 export const JOURNAL = {
+  office: { name: "Commuter", kind: "Zombie", desc: "Still in a shirt and tie, still late for something.", tip: "Weak alone; dangerous in the morning rush." },
+  soldierz: { name: "Fallen Trooper", kind: "Zombie", desc: "Helmet and vest still on — it shrugs off the first few hits.", tip: "Armour blunts weak hits; use heavy weapons." },
+  worker: { name: "Site Worker", kind: "Zombie", desc: "Hard hat, hi-vis, heavy hands. Common in the city and the base.", tip: "Its helmet soaks a little damage." },
+  hazmat: { name: "Hazmat Husk", kind: "Zombie", desc: "The suit kept it fresh. When it bursts, it leaks.", tip: "Don't fight on top of its acid pool." },
+  bloater: { name: "Bloater", kind: "Zombie", desc: "Swollen with rot. Slow, tough, and pops into a wide acid pool.", tip: "Kill it at range, then walk around the puddle." },
+  screamer: { name: "Screamer", kind: "Zombie", desc: "Its shriek sends nearby infected into a frenzy.", tip: "Prioritise it before the horde speeds up." },
+  skeleton: { name: "Bone Walker", kind: "Zombie", desc: "Stripped to the bone in the graveyards and catacombs. Quick and brittle.", tip: "Any splash damage shatters them." },
+  scorched: { name: "Scorched", kind: "Zombie", desc: "Charred in the Volcanic Fortress, embers still glowing in the cracks.", tip: "Hits harder than it looks." },
+  frozen: { name: "Rimed Dead", kind: "Zombie", desc: "Rift-frozen corpses. Their touch chills you to a crawl.", tip: "Keep your distance or you'll be slowed." },
+  armored: { name: "Juggernaut", kind: "Mutant", desc: "Plated in scrap metal. Appears deeper into an expedition.", tip: "Armour-piercing and burn ignore its plates." },
+  sprinter: { name: "Sprinter", kind: "Mutant", desc: "Lean and fast — it lunges when you get close.", tip: "Dash sideways the moment it coils." },
+  toxic: { name: "Toxic Mutant", kind: "Mutant", desc: "Glows green and leaves acid where it dies.", tip: "Pull the horde away before you kill it." },
   normal: { name: "Shambler", kind: "Zombie", desc: "The backbone of every horde. Slow, relentless, and never alone.", tip: "Keep moving; they only win when you stop." },
   thrower: { name: "Rock Thrower", kind: "Zombie", desc: "Hangs back and lobs debris at range.", tip: "Close the gap or sidestep the arc." },
   crawler: { name: "Crawler", kind: "Zombie", desc: "Low, fast and easy to miss in a crowd.", tip: "Area weapons catch them before they reach your ankles." },
@@ -703,3 +759,42 @@ export const STANCES = {
   guard: { name: "GUARD", leash: 70, chase: 90, desc: "Companions stay tight and protect you." },
   hunt: { name: "HUNT", leash: 150, chase: 220, desc: "Companions range out and hunt nearby zombies." },
 };
+
+// ───────────── v3.3 Expedition (Shape of Dreams-style run structure) ─────────────
+export const EXPEDITION = { sectors: 4, layers: 7, startBiomes: ["forest", "city", "graveyard", "base"] };
+export const BIOME_POOL = ["forest", "dungeon", "graveyard", "volcano", "base", "city", "frost", "anomaly"];
+/** Star-chart node types. weight = how often they appear in the middle layers. */
+export const NODE_TYPES = {
+  combat: { name: "Horde Arena", icon: "⚔", color: "#c9d1c3", desc: "Clear a wave of the dead. Gold and XP.", weight: 5 },
+  elite: { name: "Elite Arena", icon: "☠", color: "#ff8a6a", desc: "Mutant champions. Guaranteed Essence.", weight: 2, minLayer: 2 },
+  forge: { name: "Rift Forge", icon: "⚒", color: "#ffb05e", desc: "Spend Rift Shards to upgrade weapons or refine Essences.", weight: 1.2, minLayer: 1 },
+  shrine: { name: "Healing Shrine", icon: "✚", color: "#7cf08a", desc: "Restore the squad — or bargain for a blessing.", weight: 1.2, minLayer: 1 },
+  merchant: { name: "Scrap Merchant", icon: "$", color: "#ffe08a", desc: "Trade gold for Essences and potions.", weight: 1.1, minLayer: 1 },
+  altar: { name: "Rift Altar", icon: "♆", color: "#c9a6ff", desc: "Offer blood for power.", weight: 0.8, minLayer: 2 },
+  rescue: { name: "Medical Camp", icon: "⛑", color: "#ff6b6b", desc: "Defend the field hospital until the evac flare. Big rewards.", weight: 1, minLayer: 1 },
+  boss: { name: "Sector Boss", icon: "♛", color: "#ff4d6d", desc: "The sector's warden. Its death opens the way on.", weight: 0 },
+};
+/**
+ * Essences: gems socketed into a weapon (3 sockets each) that change how it fights. Rearrange any time
+ * from the Essence panel [TAB]. Rarity sets drop odds and merchant price.
+ */
+export const ESSENCE_RARITY = { common: { color: "#c9d1c3", price: 40 }, rare: { color: "#6ec6ff", price: 75 }, epic: { color: "#c9a6ff", price: 120 }, legendary: { color: "#ffb05e", price: 200 } };
+export const ESSENCES = {
+  power: { name: "Ruby of Power", rarity: "common", desc: "+25% damage.", dmg: 0.25 },
+  swift: { name: "Quicksilver", rarity: "common", desc: "-18% cooldown.", cd: 0.18 },
+  fury: { name: "Fury Shard", rarity: "rare", desc: "+15% critical chance.", crit: 0.15 },
+  giant: { name: "Titan Stone", rarity: "rare", desc: "+30% area and reach.", area: 0.3 },
+  leech: { name: "Blood Garnet", rarity: "rare", desc: "Kills have a 12% chance to heal 2 HP.", leech: 0.12 },
+  storm: { name: "Storm Core", rarity: "epic", desc: "25% chance per attack to arc lightning to a nearby zombie.", storm: 0.25 },
+  venom: { name: "Venom Pearl", rarity: "epic", desc: "Attacks poison the target (bleed).", venom: 0.4 },
+  echo: { name: "Echo Prism", rarity: "legendary", desc: "20% chance to attack again instantly.", echo: 0.2 },
+  overclock: { name: "Overclock Heart", rarity: "legendary", desc: "+40% damage and -10% cooldown.", dmg: 0.4, cd: 0.1 },
+};
+export function rollEssence(rand = Math.random, minRarity = "common") {
+  const order = ["common", "rare", "epic", "legendary"],
+    min = order.indexOf(minRarity),
+    r = rand(),
+    rarity = order[Math.max(min, r < 0.5 ? 0 : r < 0.8 ? 1 : r < 0.95 ? 2 : 3)],
+    pool = Object.keys(ESSENCES).filter((k) => ESSENCES[k].rarity === rarity);
+  return pool[(rand() * pool.length) | 0];
+}

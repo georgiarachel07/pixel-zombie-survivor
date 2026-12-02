@@ -1,7 +1,8 @@
-import { GEAR, POTIONS, TIER_COLORS } from "./data.js?v=3.2.2";
-import { baked, drawBakedFrame } from "./FXManager.js?v=3.2.2";
+import { GEAR, POTIONS, TIER_COLORS, ESSENCES, ESSENCE_RARITY } from "./data.js?v=3.3.0";
+import { baked, drawBakedFrame } from "./FXManager.js?v=3.3.0";
+import { DATAPADS } from "./story.js?v=3.3.0";
 // Valuable drops are never evicted when the pool is saturated; XP and gold are recycled instead.
-export const VALUABLE = new Set(["chest", "rewardChest", "gear", "potion", "key"]);
+export const VALUABLE = new Set(["chest", "rewardChest", "gear", "potion", "key", "essence", "shard", "datapad"]);
 export class PickupManager {
   constructor(game) {
     this.game = game;
@@ -80,6 +81,19 @@ export class PickupManager {
     const g = this.game,
       p = who || g.player,
       gain = g.mode.mult * (p.hero.gain || 1);
+    if (q.type === "essence") {
+      // v3.3 Essence: goes to the collector's satchel; socket it from the Essence panel [TAB]
+      const def = ESSENCES[q.item] || ESSENCES.power,
+        m = p.member;
+      if (m) (m.essences ||= []).push(q.item);
+      g.save?.codexAdd?.("essences");
+      g.fx.play?.("loot-beam:3", q.x, q.y + 6, { alpha: 0.9 });
+      g.fx.ring?.(p.x, p.y, 26, ESSENCE_RARITY[def.rarity].color, 0.7);
+      if (!m || m === g.local) g.toast(`ESSENCE · ${def.name.toUpperCase()} (${def.rarity.toUpperCase()}) · [TAB] TO SOCKET`, 3, true);
+      g.audio.effect("chest");
+      q.active = false;
+      return;
+    }
     if (q.type === "potion") {
       const def = POTIONS[q.item] || POTIONS.heal,
         healed = p.drink(q.item);
@@ -171,11 +185,27 @@ export class PickupManager {
           p.fireBuff = Math.max(p.fireBuff, 6);
           g.toast("RAPID FIRE · 6 SECONDS");
           g.audio.effect("chest");
-        } else if (q.type === "potion" || q.type === "gear" || q.type === "rewardChest") {
+        } else if (q.type === "potion" || q.type === "gear" || q.type === "rewardChest" || q.type === "essence") {
           this.collect(q, p);
+        } else if (q.type === "datapad") {
+          const pad = DATAPADS[q.item];
+          if (pad && g.save?.findPad?.(q.item)) g.toast(`DATA-PAD · "${pad.title}" · READ IT IN THE CODEX`, 4);
+          else g.toast("DATA-PAD · ALREADY IN YOUR CODEX", 2);
+          g.fx.play?.("collect", p.x, p.y, { scale: 0.6 });
+          g.audio.effect("chest");
+        } else if (q.type === "shard") {
+          g.shards = (g.shards || 0) + q.value;
+          g.fx.play?.("collect", p.x, p.y, { scale: 0.5 });
+          g.toast(`+${q.value} RIFT SHARD${q.value > 1 ? "S" : ""} · ${g.shards} TOTAL`, 1.6);
+          g.audio.effect("coin");
+        } else if (q.type === "key" && g.expedition) {
+          // Expedition portals only open from boss kills — stray keys become Rift Shards
+          g.shards = (g.shards || 0) + 1;
+          g.toast(`+1 RIFT SHARD · ${g.shards} TOTAL`, 1.6);
+          g.audio.effect("coin");
         } else if (q.type === "key") {
           p.keys++;
-          g.world.spawnPortalNear(p, g);
+          if (!g.expedition) g.world.spawnPortalNear(p, g);
           p.lastLoot = "Portal key";
           g.fx.play?.("collect", p.x, p.y, { scale: 0.6 });
           g.toast("KEY ACQUIRED · PORTAL FORMED BESIDE YOU");
@@ -254,6 +284,32 @@ export class PickupManager {
         ctx.fillRect(x - 2, y - 6, 4, 6);
         ctx.strokeStyle = `rgba(242,196,80,${0.4 + 0.3 * Math.sin(time * 5)})`;
         ctx.strokeRect(x - 16, y - 14, 32, 27);
+      } else if (q.type === "essence") {
+        // faceted gem in its rarity colour, slowly spinning glint
+        const col = ESSENCE_RARITY[ESSENCES[q.item]?.rarity || "common"].color,
+          w = Math.round(3 + Math.abs(Math.sin(time * 3 + q.x)) * 3);
+        ctx.fillStyle = col + "44";
+        ctx.fillRect(x - 8, y - 10 + bob, 16, 16);
+        ctx.fillStyle = col;
+        ctx.fillRect(x - w, y - 4 + bob, w * 2, 6);
+        ctx.fillRect(x - 2, y - 8 + bob, 4, 14);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x - 1, y - 6 + bob, 2, 2);
+      } else if (q.type === "datapad") {
+        ctx.fillStyle = "#2a2f38";
+        ctx.fillRect(x - 6, y - 8 + bob, 12, 15);
+        ctx.fillStyle = ((time * 2) | 0) % 2 ? "#a3e635" : "#5f8a1f";
+        ctx.fillRect(x - 4, y - 6 + bob, 8, 8);
+        ctx.fillStyle = "#e8e8e8";
+        ctx.fillRect(x - 1, y + 4 + bob, 2, 1);
+        ctx.strokeStyle = `rgba(163,230,53,${0.3 + 0.3 * Math.sin(time * 4)})`;
+        ctx.strokeRect(x - 10, y - 12 + bob, 20, 23);
+      } else if (q.type === "shard") {
+        ctx.fillStyle = "#c9a6ff";
+        ctx.fillRect(x - 2, y - 7 + bob, 4, 10);
+        ctx.fillRect(x - 4, y - 3 + bob, 8, 3);
+        ctx.fillStyle = "#f0e2ff";
+        ctx.fillRect(x - 1, y - 6 + bob, 1, 4);
       } else if (q.type === "key") {
         ctx.fillStyle = "#f1d48a";
         ctx.fillRect(x - 4, y - 3, 5, 5);

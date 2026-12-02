@@ -20,6 +20,11 @@ export class Input {
       if (k === "e" && !e.repeat) this.skill = true;
       if (k === "f" && !e.repeat) this.interact = true;
       if (k === "q" && !e.repeat) game.cycleStance?.();
+      if (k === "tab" && game.expedition && game.state !== "menu") {
+        e.preventDefault();
+        if (!e.repeat) game.ui?.toggleEssences?.();
+      }
+      if (["1", "2", "3", "4"].includes(k) && !e.repeat && (game.state === "playing" || game.state === "upgrade")) game.ui?.dockKey?.(+k);
       if (k === "escape" && !e.repeat) game.togglePause();
     });
     window.addEventListener("keyup", (e) =>

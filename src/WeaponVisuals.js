@@ -1,21 +1,92 @@
-// Held weapons are independent of body facing: Canvas rotation uses the exact target angle.
-export function drawHeldWeapon(ctx, p, x, y, time, disabled = false) {
-  if (disabled) return;
+import { ARM_COLORS, drawLimb, lerp, clamp01, ease } from "./Anim.js?v=3.3.0";
+/** Shared gait numbers so the body (Sprites.drawHero) and the arms (here) always agree. */
+export function rigBob(p, time) {
+  const phase = (time * 9 + (p.animSeed || 0)) % (Math.PI * 2);
+  return p.moving ? Math.abs(Math.sin(phase)) * 1.6 : Math.sin(time * 2.4 + (p.animSeed || 0)) * 0.6;
+}
+/** Where each hand grips the class weapon, in weapon-local pixels (u along the weapon, v across it). */
+function gripsFor(id, active, t, time) {
+  switch (id) {
+    case "soldier":
+      return [[-2, 0], [13, 2]];
+    case "warrior":
+      return [[0, 0], [4, 0]];
+    case "paladin":
+      return [[2, 0], [12, 0]];
+    case "archer": {
+      // string hand draws back to the cheek, holds, then snaps forward on release
+      const pull = active ? (t < 0.55 ? lerp(8, -1, ease.out(t / 0.55)) : lerp(-1, 8, ease.out(clamp01((t - 0.55) / 0.2)))) : 7;
+      return [[pull, 0], [16, 0]];
+    }
+    case "rogue":
+      return [[-3, -6], [3, 6]];
+    case "mage":
+      return [[2, 0], [11, 0]];
+    case "farmer":
+      return [[4, 0], [16, 0]];
+    case "arbalist":
+      return [[2, 1], [13, 0]];
+    case "ninja":
+      return [[active ? 9 : 3, 0]];
+    default:
+      return [[0, 0], [8, 0]];
+  }
+}
+/**
+ * The pose of a survivor's held class weapon (angle, swing, thrust, recoil) plus both hand positions in
+ * screen space. drawHeldWeapon renders the weapon + front arm; drawHero renders the back arm behind the body.
+ */
+export function weaponPose(p, x, y, time) {
   const id = p.hero.id,
     anim = p.weaponAnimation,
-    active = anim && anim.age < anim.duration,
+    active = !!(anim && anim.age < anim.duration),
     t = active ? anim.age / anim.duration : 1;
   let angle = active ? anim.angle : p.aimAngle || 0,
     thrust = 0;
   if (p.spinTime > 0) angle += time * 22;
-  if (active && ["warrior", "rogue"].includes(id))
-    angle += (t - 0.5) * (id === "warrior" ? 1.9 : 1.5);
-  if (active && ["paladin", "farmer"].includes(id))
-    thrust = Math.sin(t * Math.PI) * 20;
-  const recoil =
-    active && ["soldier", "arbalist"].includes(id)
-      ? Math.sin(Math.min(1, t * 2) * Math.PI) * 4
-      : 0;
+  // eased swings: wind-up → fast strike → follow-through
+  if (active && id === "warrior") angle += lerp(-1.05, 0.95, ease.inOut(t));
+  else if (active && id === "rogue") angle += lerp(-0.75, 0.75, ease.out(t));
+  if (active && ["paladin", "farmer"].includes(id)) thrust = Math.sin(ease.out(t) * Math.PI) * 20;
+  if (active && id === "mage") thrust = Math.sin(t * Math.PI) * 4;
+  if (active && id === "ninja") thrust = Math.sin(t * Math.PI) * 6;
+  const recoil = active && ["soldier", "arbalist"].includes(id) ? Math.sin(Math.min(1, t * 2) * Math.PI) * 4 : 0,
+    fy = Math.cos(angle) < 0 ? -1 : 1,
+    ox = 7 - recoil + thrust,
+    bx = Math.round(x),
+    by = Math.round(y - 10),
+    c = Math.cos(angle),
+    s = Math.sin(angle),
+    toWorld = ([u, v]) => [bx + (u + ox) * c - v * fy * s, by + (u + ox) * s + v * fy * c],
+    grips = gripsFor(id, active, t, time).map(toWorld),
+    dir = Math.cos(p.aimAngle || angle) < 0 ? -1 : 1,
+    bob = rigBob(p, time),
+    shoulders = { front: [x + 10 * dir, y - 15 - bob + recoil * 0.25], back: [x - 9 * dir, y - 15 - bob] };
+  return { id, active, t, angle, thrust, recoil, fy, ox, grips, shoulders, dir };
+}
+/** Back arm (behind the body) — called by drawHero before the torso is drawn. */
+export function drawBackArm(ctx, p, x, y, time) {
+  const pose = weaponPose(p, x, y, time),
+    [sleeve, hand] = ARM_COLORS[p.hero.id] || ARM_COLORS.soldier;
+  if (pose.grips.length < 2) return false;
+  const [gx, gy] = pose.grips[0];
+  drawLimb(ctx, pose.shoulders.back[0], pose.shoulders.back[1], gx, gy, shade(sleeve), hand);
+  return true;
+}
+const shadeCache = new Map();
+function shade(hex) {
+  if (shadeCache.has(hex)) return shadeCache.get(hex);
+  const n = parseInt(hex.slice(1), 16),
+    f = (v) => Math.round(v * 0.72),
+    out = "#" + ((1 << 24) | (f(n >> 16) << 16) | (f((n >> 8) & 255) << 8) | f(n & 255)).toString(16).slice(1);
+  shadeCache.set(hex, out);
+  return out;
+}
+// Held weapons are independent of body facing: Canvas rotation uses the exact target angle.
+export function drawHeldWeapon(ctx, p, x, y, time, disabled = false) {
+  if (disabled) return;
+  const pose = weaponPose(p, x, y, time),
+    { id, active, t, angle, thrust, recoil } = pose;
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y - 10));
   ctx.rotate(angle);
@@ -25,10 +96,6 @@ export function drawHeldWeapon(ctx, p, x, y, time, disabled = false) {
     ctx.fillStyle = c;
     ctx.fillRect(x, y, w, h);
   };
-  // Hands follow the weapon transform, so attack poses visibly grip and swing.
-  const grip = active ? 6 + Math.sin(t * Math.PI) * 7 : 6;
-  R(-3, -2, 5, 4, "#d3b08b");
-  R(grip, active ? -7 : 5, 5, 4, "#d3b08b");
   if (id === "soldier") {
     R(0, -3, 19, 6, "#617267");
     R(12, -4, 6, 2, "#a1ab95");
@@ -131,6 +198,10 @@ export function drawHeldWeapon(ctx, p, x, y, time, disabled = false) {
     ctx.restore();
   }
   ctx.restore();
+  // front arm reaches from the shoulder to the forward grip and moves with every swing, thrust and recoil
+  const [sleeve, hand] = ARM_COLORS[id] || ARM_COLORS.soldier,
+    g = pose.grips[pose.grips.length - 1];
+  drawLimb(ctx, pose.shoulders.front[0], pose.shoulders.front[1], g[0], g[1], sleeve, hand);
 }
 
 

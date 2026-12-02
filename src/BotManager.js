@@ -1,7 +1,7 @@
-import { HEROES, WEAPONS, WEAPON_FAMILY } from "./data.js?v=3.2.2";
-import { LINES, CLASS_LINES, pick } from "./story.js?v=3.2.2";
-import { drawHero } from "./Sprites.js?v=3.2.2";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.2.2";
+import { HEROES, WEAPONS, WEAPON_FAMILY } from "./data.js?v=3.3.0";
+import { LINES, CLASS_LINES, pick } from "./story.js?v=3.3.0";
+import { drawHero } from "./Sprites.js?v=3.3.0";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.3.0";
 // v3.1 Left 4 Dead-style survivor bots. Each bot is another survivor class with its own signature
 // weapon (fired through WeaponSystem.fire), health, downed/revive state and voice. They never idle:
 // they hold formation, kite or engage, focus bosses, revive the downed (you included), toss potions
@@ -56,6 +56,7 @@ export class BotManager {
       dead: false,
       weapon: { id: hero.weapon, level: 1, cool: 0.5 + i * 0.2, evolved: false, mount: "bot:" + hero.id },
       slotAngle: a,
+      animSeed: i * 1.7 + 0.5,
       speech: null,
       tossCool: 20,
       lowCool: 0,
@@ -122,6 +123,7 @@ export class BotManager {
     const g = this.game;
     b.hp -= Math.max(1, amount * (g.difficulty?.damage || 1) - b.armor);
     b.invul = 0.6;
+    b.hurtT = 0.25;
     if (b.hp <= 0) {
       b.hp = 0;
       b.downed = true;
@@ -159,6 +161,7 @@ export class BotManager {
       if (b.dead) continue;
       if (b.speech && (b.speech.t -= dt) <= 0) b.speech = null;
       b.invul = Math.max(0, b.invul - dt);
+      b.hurtT = Math.max(0, (b.hurtT || 0) - dt);
       b.tossCool -= dt;
       b.lowCool -= dt;
       if (b.weaponAnimation) b.weaponAnimation.age += dt;
@@ -394,7 +397,7 @@ export class BotManager {
           ctx.fillText("HELP!", x - 11, y - 28);
         }
       } else {
-        drawHero(ctx, b.hero, x, y, time, b.moving, 1, b.aimAngle, b.invul > 0.3 && ((time * 12) | 0) % 2 === 0);
+        drawHero(ctx, b.hero, x, y, time, b.moving, 1, b.aimAngle, b.invul > 0.3 && ((time * 12) | 0) % 2 === 0, { entity: b, holding: true, hurt: b.hurtT > 0 ? b.hurtT / 0.25 : 0 });
         drawHeldWeapon(ctx, b, x, y, time);
         ctx.fillStyle = "#18261f";
         ctx.fillRect(x - 10, y - 30, 20, 2);

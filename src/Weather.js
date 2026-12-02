@@ -1,4 +1,4 @@
-import { baked, PAD } from "./FXManager.js?v=3.2.2";
+import { baked, PAD } from "./FXManager.js?v=3.3.0";
 // Dynamic weather. Rain starts and stops at random mid-run on outdoor stages; graveyard and city can turn
 // stormy (heavier rain + lightning). Visuals only: the PixelFX rain loop is drawn as a screen overlay (its
 // translucent sky wash doubles as the darker, cooler lighting), puddles form on the ground in world space,
@@ -50,6 +50,32 @@ export class Weather {
     this.target = 0;
     this.timer = seconds;
   }
+  /**
+   * v3.3 lightning chain: a strike electrocutes zombies under it and arcs through every zombie standing in
+   * a nearby puddle (host / solo only — guests see it through the snapshot).
+   */
+  strike(x, y) {
+    const g = this.game;
+    if (g.isGuest || !g.enemies?.hash) return 0;
+    const hit = [];
+    g.enemies.hash.query(x, y, 46, (e) => {
+      if (e.active && !e.boss && !e.half) hit.push(e);
+    });
+    for (const q of this.puddles)
+      if (q.active && Math.hypot(q.x - x, q.y - y) < 260)
+        g.enemies.hash.query(q.x, q.y, q.r + 4, (e) => {
+          if (e.active && !hit.includes(e)) hit.push(e);
+        });
+    let prev = { x, y };
+    for (const e of hit.slice(0, 16)) {
+      g.enemies.hit(e, 45, { ignoreArmor: true });
+      const l = g.weapons?.lasers?.find((q) => q.life <= 0);
+      if (l) Object.assign(l, { x: prev.x, y: prev.y, tx: e.x, ty: e.y, life: 0.16, color: "#bff3ff" });
+      prev = e;
+    }
+    if (hit.length > 2) g.toast?.(`LIGHTNING CHAIN · ${hit.length} ZOMBIES ELECTRIFIED`, 1.6);
+    return hit.length;
+  }
   /** Called on stage change: indoor/volcanic stages clear instantly. */
   onStage() {
     if (!this.allowed) {
@@ -81,6 +107,7 @@ export class Weather {
           y = p.y + (this.rand() - 0.5) * 300;
         g.fx.bolt?.(x, y);
         g.fx.ring?.(x, y, 26, "#ddf7ff", 0.5);
+        this.strike(x, y);
       }
       g.audio?.effect?.("lightning");
     }

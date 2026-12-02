@@ -1,28 +1,29 @@
-import { Player } from "./Player.js?v=3.2.2";
-import { EnemyManager } from "./EnemyManager.js?v=3.2.2";
-import { WeaponSystem } from "./WeaponSystem.js?v=3.2.2";
-import { PickupManager } from "./PickupManager.js?v=3.2.2";
-import { FXManager } from "./FXManager.js?v=3.2.2";
-import { World } from "./World.js?v=3.2.2";
-import { Save } from "./Save.js?v=3.2.2";
-import { UI } from "./UI.js?v=3.2.2";
-import { AudioManager } from "./Audio.js?v=3.2.2";
-import { Input } from "./Input.js?v=3.2.2";
-import { ClassSkills } from "./ClassSkills.js?v=3.2.2";
-import { BossDirector } from "./BossDirector.js?v=3.2.2";
-import { drawHero, drawSprite } from "./Sprites.js?v=3.2.2";
-import { HEROES, MODES, PORTAL_ROUTE, DIFFICULTY } from "./data.js?v=3.2.2";
-import { AmbientManager } from "./AmbientManager.js?v=3.2.2";
-import { Multiplayer } from "./Multiplayer.js?v=3.2.2";
-import { Weather } from "./Weather.js?v=3.2.2";
-import { PetManager } from "./PetManager.js?v=3.2.2";
-import { RobotManager } from "./RobotManager.js?v=3.2.2";
-import { STANCES } from "./data.js?v=3.2.2";
-import { StoryManager } from "./StoryManager.js?v=3.2.2";
-import { BotManager, PLAYER_BLEEDOUT, REVIVE_TIME } from "./BotManager.js?v=3.2.2";
-import { OnlineSession, RemoteInput } from "./net/OnlineSession.js?v=3.2.2";
-import { RescueManager } from "./RescueManager.js?v=3.2.2";
-import { prewarm, PREWARM_KEYS } from "./FXManager.js?v=3.2.2";
+import { Player } from "./Player.js?v=3.3.0";
+import { EnemyManager } from "./EnemyManager.js?v=3.3.0";
+import { WeaponSystem } from "./WeaponSystem.js?v=3.3.0";
+import { PickupManager } from "./PickupManager.js?v=3.3.0";
+import { FXManager } from "./FXManager.js?v=3.3.0";
+import { World } from "./World.js?v=3.3.0";
+import { Save } from "./Save.js?v=3.3.0";
+import { UI } from "./UI.js?v=3.3.0";
+import { AudioManager } from "./Audio.js?v=3.3.0";
+import { Input } from "./Input.js?v=3.3.0";
+import { ClassSkills } from "./ClassSkills.js?v=3.3.0";
+import { BossDirector } from "./BossDirector.js?v=3.3.0";
+import { drawHero, drawSprite } from "./Sprites.js?v=3.3.0";
+import { HEROES, MODES, PORTAL_ROUTE, DIFFICULTY } from "./data.js?v=3.3.0";
+import { AmbientManager } from "./AmbientManager.js?v=3.3.0";
+import { Multiplayer } from "./Multiplayer.js?v=3.3.0";
+import { Weather } from "./Weather.js?v=3.3.0";
+import { PetManager } from "./PetManager.js?v=3.3.0";
+import { RobotManager } from "./RobotManager.js?v=3.3.0";
+import { STANCES } from "./data.js?v=3.3.0";
+import { StoryManager } from "./StoryManager.js?v=3.3.0";
+import { BotManager, PLAYER_BLEEDOUT, REVIVE_TIME } from "./BotManager.js?v=3.3.0";
+import { OnlineSession, RemoteInput } from "./net/OnlineSession.js?v=3.3.0";
+import { Expedition } from "./Expedition.js?v=3.3.0";
+import { RescueManager } from "./RescueManager.js?v=3.3.0";
+import { prewarm, PREWARM_KEYS } from "./FXManager.js?v=3.3.0";
 
 export class Game {
   constructor() {
@@ -198,8 +199,24 @@ export class Game {
         m.player.level = this.player.level;
         if (!m.player.dead && !m.player.downed) m.player.hp = Math.min(m.player.maxHp, m.player.hp + 8);
       }
-    if (this.net?.isHost && this.members.some((m) => m.remote && !m.player.dead)) this.net.levelUp();
-    else this.ui.levelUp();
+    // v3.3: no pause — each survivor gets a pick queued in the side dock and chooses on the move
+    for (const m of this.members) if (!m.gone && !m.player.dead) m.pendingPicks = (m.pendingPicks || 0) + 1;
+    this.audio.effect("level");
+    this.fx.ring(this.player.x, this.player.y, 34, "#a3e635", 0.6);
+    this.fx.emit("holy", this.player.x, this.player.y, 0, 0, true);
+    this.toast(`LEVEL ${this.player.level}${this.player.capped ? " · MAX" : ""} · PICK AN UPGRADE [1] [2] [3]`, 2);
+    this.ui.dock?.(true);
+  }
+  /** Apply an upgrade pick for a squad member (local dock, or a guest's pick relayed to the host). */
+  applyPick(m, c, mount = null) {
+    if (!m || !c) return null;
+    const isNew = c.type === "weapon" && !m.weapons.weapons.some((w) => w.id === c.id);
+    m.weapons.choose(c);
+    const w = isNew ? m.weapons.weapons.find((x) => x.id === c.id) : null;
+    if (w && mount && mount !== "auto" && w.mount !== "self" && (mount === "player" || m.pets.byId(mount))) m.pets.assign(w, mount);
+    m.pendingPicks = Math.max(0, (m.pendingPicks || 0) - 1);
+    m.offer = null;
+    return w;
   }
   /**
    * opts (v3.2 co-op): { profiles, localSlot, seed, net, guest, bots, difficulty }.
@@ -223,6 +240,11 @@ export class Game {
     this.forgeBonus = fac.forge || 0;
     // More survivors → a thicker horde and tougher bosses.
     this.coopScale = 1 + (this.members.length - 1) * 0.45;
+    // v3.3 Expedition (roguelike node chart) or Classic timed modes
+    this.scaling = null;
+    this.shards = 0;
+    this.camPan = null;
+    this.expedition = this.mode.expedition ? new Expedition(this, stage, opts.seed !== undefined ? seededRand(opts.seed) : Math.random) : null;
     this.world = this.newWorld(stage, opts.seed);
     const n = this.members.length;
     this.members.forEach((m, i) => {
@@ -245,6 +267,7 @@ export class Game {
     this.bots = new BotManager(this, Math.max(0, Math.min(wanted, 4 - n)));
     for (const b of this.bots.list) b.armor += fac.walls || 0;
     this.rescue = new RescueManager(this);
+    if (this.expedition) this.rescue.timer = Infinity;
     this.director = new BossDirector(this);
     this.ambient = new AmbientManager(this);
     this.weather = new Weather(this);
@@ -259,6 +282,8 @@ export class Game {
     this.input.clear();
     this.ui.begin();
     this.net?.onStart?.(this);
+    if (this.expedition) this.save.codexAdd?.("runs");
+    if (this.expedition && !this.isGuest) this.expedition.openChart();
     this.toast(n > 1 ? `SQUAD OF ${n} SURVIVORS · STICK TOGETHER` : this.story.dispatch(), 5);
     this.story.banner(stage);
     try {
@@ -374,8 +399,10 @@ export class Game {
       // online teammates move on their own screens; the host validates and applies their position
       if (m.remote) this.net?.applyRemoteMove?.(m, dt);
     }
-    this.director.update();
+    if (!this.expedition) this.director.update();
     this.world.update(dt, this);
+    if (this.state !== "playing") return;
+    this.expedition?.update(dt);
     if (this.state !== "playing") return;
     for (const m of this.members) {
       if (m.player.dead) continue;
@@ -408,7 +435,8 @@ export class Game {
         continue;
       }
       if (In.skill) {
-        if (this.rescue.interact(p)) In.skill = false;
+        if (this.expedition?.interact(m)) In.skill = false;
+        else if (this.rescue.interact(p)) In.skill = false;
         else {
           const b = this.bots.talkTarget(p);
           if (b) {
@@ -459,6 +487,12 @@ export class Game {
       if (this.state !== "playing" || steps >= 5) this.accumulator = 0;
     }
     this.net?.hostFrame?.(dt);
+    if (this.state !== "menu") this.ui.dock?.();
+    const charting = this.state === "chart" || this.state === "cutscene" || (this.state === "playing" && !!this.ui.overlay.childElementCount);
+    if (charting !== this.charting) {
+      this.charting = charting;
+      document.querySelector("#arena")?.classList.toggle("charting", charting);
+    }
     if (this.state === "playing" || (this.net && this.state === "upgrade")) {
       this.uiClock += dt;
       if (this.uiClock > 0.1) {
@@ -512,6 +546,12 @@ export class Game {
           ? view.x - w / 2
           : 1800,
       cy = ambient ? 1850 : view ? view.y - h / 2 : 1850;
+    // cutscene camera pan (eases up toward the portal and holds)
+    if (this.camPan && !ambient) {
+      this.camPan.t = Math.min(1, this.camPan.t + 1 / 90);
+      const k = 1 - (1 - this.camPan.t) ** 3;
+      cy += this.camPan.dy * k;
+    }
     ctx.save();
     let shake = this.fx.reduced || this.save.data.settings.shake === false ? 0 : this.fx.shake;
     if (shake > 0) {
@@ -524,6 +564,7 @@ export class Game {
     if (!ambient && p) this.weather?.drawGround(ctx, cx, cy, w, h);
     if (!ambient && p) {
       this.pickups.draw(ctx, cx, cy, this.ambientTime, w, h);
+      this.expedition?.draw(ctx, cx, cy, this.ambientTime);
       this.rescue.draw(ctx, cx, cy, this.ambientTime);
       this.fx.drawPlayed(ctx, cx, cy, true);
       this.enemies.draw(ctx, cx, cy, this.ambientTime, w, h);
@@ -592,7 +633,7 @@ export class Game {
     ctx.fillRect(0, 0, w, h);
     if (!ambient && p) {
       this.world.drawWaypoint(ctx, cx, cy, w, h, this.ambientTime);
-      for (const m of this.rescue?.markers() || []) drawIndicator(ctx, m, cx, cy, w, h, this.ambientTime);
+      for (const m of [...(this.rescue?.markers() || []), ...(this.expedition?.markers() || [])]) drawIndicator(ctx, m, cx, cy, w, h, this.ambientTime);
       for (const m of this.members || [])
         if (m !== this.local && !m.player.dead)
           drawIndicator(ctx, { x: m.player.x, y: m.player.y, color: m.player.downed ? "#ff7a6a" : SLOT_COLORS[m.slot % 4], label: m.player.downed ? m.name + " DOWN" : m.name }, cx, cy, w, h, this.ambientTime);
@@ -632,7 +673,16 @@ export class Game {
         ctx.fillStyle = "#ffd4cc";
         ctx.fillText("REVIVE ME!", p.x - cx - 22, p.y - cy - 30);
       }
-    } else drawHero(ctx, p.hero, p.x - cx, p.y - cy, this.time, p.moving, 1, p.aimAngle, p.invulnerable > 0.1 && ((this.time * 12) | 0) % 2 === 0);
+    } else {
+      const prim = W.primary,
+        holding = !!prim && prim.mount === "player" && !prim.disabled;
+      drawHero(ctx, p.hero, p.x - cx, p.y - cy, this.time, p.moving, 1, p.aimAngle, p.invulnerable > 0.1 && p.invulnerable < 0.4 && ((this.time * 12) | 0) % 2 === 0, {
+        entity: p,
+        holding,
+        hurt: p.invulnerable > 0.4 ? (p.invulnerable - 0.4) / 0.25 : 0,
+        dash: p.dashTimer > 0 ? [p.lastX, p.lastY] : null,
+      });
+    }
     if (this.members.length > 1) {
       // teammate tag: callsign + health
       const x = Math.round(p.x - cx),
@@ -652,6 +702,17 @@ export class Game {
       }
     }
   }
+}
+/** Seeded RNG so every co-op client builds the same expedition from the shared seed. */
+function seededRand(seed) {
+  let a = (seed ^ 0x9e3779b9) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 export const SLOT_COLORS = ["#ffe08a", "#8de6ff", "#ff9ecf", "#b4f08a"];
 /** Edge-of-screen arrow + label for an off-screen objective (rescues, evac beacons). */
@@ -701,7 +762,8 @@ Object.defineProperty(window, "deadwoodDiagnostics", {
     level: game.player?.level || 0,
     hp: game.player?.hp || 0,
     errors: [...game.errors],
-    stage: game.world?.stage,
+    stage: game.world?.biome || game.world?.stage,
+    expedition: game.expedition ? game.expedition.diag() : null,
     gear: game.player ? { ...game.player.gear } : null,
     buffs: game.player ? { ...game.player.buffs } : null,
     critters: game.ambient?.count || 0,

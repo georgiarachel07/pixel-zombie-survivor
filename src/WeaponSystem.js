@@ -1,7 +1,7 @@
-import { WEAPONS, PASSIVES, WEAPON_FAMILY } from "./data.js?v=3.2.2";
-import { inArc, inThrust } from "./Combat.js?v=3.2.2";
-import { drawHeldWeapon, drawRobot, drawChainsaw, drawBuckler } from "./WeaponVisuals.js?v=3.2.2";
-import { SLASH_FACING } from "./FXManager.js?v=3.2.2";
+import { WEAPONS, PASSIVES, WEAPON_FAMILY, ESSENCES } from "./data.js?v=3.3.0";
+import { inArc, inThrust } from "./Combat.js?v=3.3.0";
+import { drawHeldWeapon, drawRobot, drawChainsaw, drawBuckler } from "./WeaponVisuals.js?v=3.3.0";
+import { SLASH_FACING } from "./FXManager.js?v=3.3.0";
 const d_shield = (w) => w.id === "shield";
 export class WeaponSystem {
   // v3.2 online co-op: each system serves one squad member (falls back to the single local player).
@@ -187,8 +187,33 @@ export class WeaponSystem {
     if (Math.random() < p.critChance + (trait?.crit || 0)) d *= p.critMultiplier;
     return d;
   }
+  /** Storm arcs, venom and echo from socketed Essences. */
+  essenceProcs(w, ess, target, damage, o) {
+    const g = this.game;
+    if (ess.storm && Math.random() < ess.storm) {
+      let best = null,
+        bd = 150 * 150;
+      g.enemies.hash.query(target.x, target.y, 150, (e) => {
+        const dd = (e.x - target.x) ** 2 + (e.y - target.y) ** 2;
+        if (e.active && e !== target && dd < bd) {
+          bd = dd;
+          best = e;
+        }
+      });
+      if (best) {
+        g.enemies.hit(best, damage * 0.6);
+        const l = this.lasers.find((q) => q.life <= 0);
+        if (l) Object.assign(l, { x: target.x, y: target.y, tx: best.x, ty: best.y, life: 0.12, color: "#9fe7ff" });
+        g.fx.emit?.("lightning", best.x, best.y);
+      }
+    }
+    if (ess.venom) g.enemies.hit(target, 1, { bleed: damage * ess.venom });
+    if (ess.echo && Math.random() < ess.echo) w.cool = Math.min(w.cool, 0.06);
+  }
   onKill() {
     let p = this.player;
+    const leech = this.weapons.reduce((s, w) => s + essenceStats(w).leech, 0);
+    if (leech && Math.random() < leech) p.hp = Math.min(p.maxHp, p.hp + 2);
     if (Math.random() < (p.passives.lifesteal || 0) * 0.08)
       p.hp = Math.min(p.maxHp, p.hp + 1);
   }
@@ -599,13 +624,17 @@ export class WeaponSystem {
       (p.buff?.("overdrive") && o !== p ? 1.5 : 1) *
       (o !== p && !o.isBot ? 1 - (g.facilities?.workshop || 0) * 0.05 : 1);
     if (o !== p) o.fired = 0.18;
-    let damage = this.damageValue(d.damage, w.level, w.evolved, o === p ? null : o),
+    // v3.3 Essences socketed into this weapon
+    const ess = essenceStats(w);
+    w.cool *= 1 - Math.min(0.6, ess.cd);
+    let damage = this.damageValue(d.damage, w.level, w.evolved, o === p ? null : o) * (1 + ess.dmg) * (Math.random() < ess.crit ? p.critMultiplier : 1),
       radius =
-        (d.radius || 0) * (1 + (w.level - 1) * 0.1) * (w.evolved ? 1.4 : 1) * (fam === "magic" && trait?.area ? trait.area : 1),
+        (d.radius || 0) * (1 + (w.level - 1) * 0.1) * (w.evolved ? 1.4 : 1) * (fam === "magic" && trait?.area ? trait.area : 1) * (1 + ess.area),
       angle = target
         ? Math.atan2(target.y - o.y, target.x - o.x)
         : p.aimAngle;
     if (w === this.primary) this.S?.mirrorAttack(w, angle, damage, radius);
+    if (ess.any && target) this.essenceProcs(w, ess, target, damage, o);
     if (d.melee) {
       this.beginMelee(w, angle, damage, radius, o);
       if (w.id === "slash") g.fx.play?.("sword-slash:steel", o.x, o.y - 6, { follow: o, dy: -6, angle: angle - SLASH_FACING, scale: (radius / 60) * (w.evolved ? 1.2 : 1) });
@@ -930,4 +959,17 @@ export class WeaponSystem {
       drawHeldWeapon(ctx, p, p.x - cx, p.y - cy, time, this.primary?.disabled);
   }
 }
-
+/** Sum the effects of the Essences socketed into a weapon (cached per socket layout). */
+export function essenceStats(w) {
+  const mods = w.mods || [],
+    key = mods.join(",");
+  if (w._essKey === key && w._ess) return w._ess;
+  const t = { dmg: 0, cd: 0, crit: 0, area: 0, leech: 0, storm: 0, venom: 0, echo: 0, any: mods.length > 0 };
+  for (const id of mods) {
+    const e = ESSENCES[id];
+    if (e) for (const k of ["dmg", "cd", "crit", "area", "leech", "storm", "venom", "echo"]) t[k] += e[k] || 0;
+  }
+  w._essKey = key;
+  w._ess = t;
+  return t;
+}

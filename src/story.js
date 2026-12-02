@@ -24,6 +24,8 @@ export const PROLOGUE = [
 
 export const STAGE_LORE = {
   forest: { title: "SECTOR 1 · DEADWOOD FOREST", text: "Where the ash fell first. The trees still hum at night." },
+  frost: { title: "RIFT-FROZEN WOODS", text: "The rift froze this forest mid-breath. The dead here are cold to the touch." },
+  anomaly: { title: "STARRY ANOMALY", text: "Catacombs folded into the night sky. The stars are close enough to hear." },
   dungeon: { title: "SECTOR 2 · THE CATACOMBS", text: "Old tunnels under the ridge. The rift drags the dead down here." },
   graveyard: { title: "SECTOR 3 · ST. ANSELM'S GROUNDS", text: "They buried the first victims here. The graves didn't hold." },
   volcano: { title: "SECTOR 4 · THE FORTRESS VENT", text: "The collider's heat sink cracked the mountain open." },
@@ -129,3 +131,15 @@ export const CLASS_LINES = {
 };
 export const CIVILIAN_NAMES = ["Mara", "Theo", "Ines", "Rafael", "June", "Omar", "Priya", "Lev", "Hana", "Cole", "Ada", "Nico"];
 export const pick = (list, rand = Math.random) => list[(rand() * list.length) | 0];
+
+/** v3.3 collectible data-pads (Expedition). Found ones are kept in the Codex. */
+export const DATAPADS = {
+  pad1: { title: "Field log · Dr. Imani Osei", text: "The collider didn't fail. It opened. Every reading after 03:14 is a reading of somewhere else." },
+  pad2: { title: "Radio transcript · Evac 4", text: "They hear the generators. Kill the lights, kill the engines, keep your voice down. They hear everything." },
+  pad3: { title: "Note pinned to a tent", text: "If you're reading this we made the flare. If you're reading this and the tent's empty — we didn't." },
+  pad4: { title: "Military memo · REDACTED", text: "Subject 'Panzer' responds to fuel smell. Subject 'Margwa' is three bodies, one will. Do not engage alone." },
+  pad5: { title: "Child's drawing", text: "A house, a dog, a big purple door in the sky. Someone wrote underneath: 'the door sings at night'." },
+  pad6: { title: "Torn page · St. Anselm's", text: "We buried them facing away from the rift. It did not matter which way they faced." },
+  pad7: { title: "Scrap merchant's ledger", text: "Paid in shards again. Says they hum when the Rift is close. Says they remember things. I believe him now." },
+  pad8: { title: "Last entry · unknown", text: "The Rift loops. I've walked this road before — same trees, stronger dead. I think we're the ones it's learning from." },
+};

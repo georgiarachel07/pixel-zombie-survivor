@@ -1,4 +1,4 @@
-import { GEAR, POTIONS } from "./data.js?v=3.2.2";
+import { GEAR, POTIONS, LEVEL_CAP, xpNeed } from "./data.js?v=3.3.0";
 export class Player {
   constructor(hero, meta) {
     this.hero = hero;
@@ -154,6 +154,11 @@ export class Player {
     }
     input.dash = false;
     let speed = this.speed;
+    // v3.3 frozen infected chill you on contact
+    if (this.chill > 0) {
+      this.chill -= dt;
+      speed *= 0.68;
+    }
     if (this.dashTimer > 0) {
       x = this.lastX;
       y = this.lastY;
@@ -201,14 +206,20 @@ export class Player {
       else game.end(false);
     }
   }
+  /** v3.3: hard level cap per run (shrine / loop blessings can raise it). */
+  get capped() {
+    return this.level >= (this.levelCap ?? LEVEL_CAP);
+  }
   addXP(value) {
+    if (this.capped) return false;
     this.xp += value;
     return this.xp >= this.need;
   }
   levelUp() {
     this.xp -= this.need;
     this.level++;
-    this.need = Math.floor(9 + this.level * 5 + this.level ** 1.35);
+    this.need = xpNeed(this.level);
+    if (this.capped) this.xp = 0;
     this.hp = Math.min(this.maxHp, this.hp + 8);
   }
 }

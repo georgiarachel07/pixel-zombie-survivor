@@ -1,7 +1,7 @@
-import { CLASS_SKILLS } from "./data.js?v=3.2.2";
-import { inThrust } from "./Combat.js?v=3.2.2";
-import { drawHero } from "./Sprites.js?v=3.2.2";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.2.2";
+import { CLASS_SKILLS } from "./data.js?v=3.3.0";
+import { inThrust } from "./Combat.js?v=3.3.0";
+import { drawHero } from "./Sprites.js?v=3.3.0";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.3.0";
 export class ClassSkills {
   // v3.2 online co-op: each system serves one squad member (falls back to the single local player).
   get player() {

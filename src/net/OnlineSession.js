@@ -2,10 +2,10 @@
 // The HOST runs the whole simulation (horde, bosses, loot, bots, every member's weapons and pets) and streams
 // binary snapshots ~20×/s. GUESTS move their own survivor locally (no input lag), send their position ~30×/s,
 // send button presses (E / F / Q / level-up picks) reliably, and render the host's world with smoothing.
-import { PeerLink, LocalLink, roomPeerId } from "./PeerLink.js?v=3.2.2";
-import { encodeSnapshot, decodeSnapshot, encodeInput, decodeInput } from "./NetCodec.js?v=3.2.2";
-import { HEROES, WEAPONS, GEAR, STAGES, MODES } from "../data.js?v=3.2.2";
-import { enemyColor } from "../EnemyManager.js?v=3.2.2";
+import { PeerLink, LocalLink, roomPeerId } from "./PeerLink.js?v=3.3.0";
+import { encodeSnapshot, decodeSnapshot, encodeInput, decodeInput } from "./NetCodec.js?v=3.3.0";
+import { HEROES, WEAPONS, GEAR, STAGES, MODES } from "../data.js?v=3.3.0";
+import { enemyColor } from "../EnemyManager.js?v=3.3.0";
 
 export const MAX_PLAYERS = 4;
 export const SNAPSHOT_HZ = 20;
@@ -259,11 +259,16 @@ export class OnlineSession {
       else if (m.k === "interact") member.input.interact = true;
       else if (m.k === "stance") member.stance = m.v === "hunt" ? "hunt" : "guard";
     } else if (m.t === "pick" && member) {
-      const p = this.pending.get(r.slot);
-      if (!p) return;
-      this.pending.delete(r.slot);
-      this.applyPick(member, p.choices[m.i] || p.choices[0], m.mount);
-      this.checkResume();
+      // v3.3 dock pick (no pause): apply the offered card, the next queued offer follows automatically
+      const c = member.offer?.[m.i];
+      if (c) this.game.applyPick(member, c, m.mount);
+    } else if (m.t === "mount" && member) {
+      const w = member.weapons.weapons.find((x) => x.id === m.id);
+      if (w && w.mount !== "self" && (m.mount === "player" || member.pets.byId(m.mount))) member.pets.assign(w, m.mount);
+    } else if (m.t === "evt" && member && this.game.expedition) {
+      // v3.3 station / essence action from a guest's panel
+      const msg = this.game.expedition.eventAction(member, m.a, m.arg);
+      conn.sendCtrl({ t: "toast", text: msg || "NOT ENOUGH SHARDS / GOLD, OR ALREADY USED", seconds: 2.5 });
     } else if (m.t === "leave") conn.close();
   }
   dropGuest(r) {
@@ -398,15 +403,16 @@ export class OnlineSession {
   hostFrame(dt) {
     if (!this.isHost || this.phase !== "playing") return;
     const g = this.game;
-    if (g.state !== "playing" && g.state !== "upgrade") return;
-    if (g.state === "upgrade" && this.pending.size) {
-      const now = this.now();
-      for (const [slot, p] of this.pending)
-        if (now - p.at > (PICK_SECONDS + 1.5) * 1000) {
-          this.pending.delete(slot);
-          this.applyPick(g.members[slot], p.choices[0], null);
-        }
-      this.checkResume();
+    if (!["playing", "upgrade", "chart", "cutscene"].includes(g.state)) return;
+    // v3.3: level-up offers go to each teammate's own dock (the game never pauses)
+    for (const r of this.conns()) {
+      const m = g.members?.[r.slot];
+      if (!m || m.gone || m.player.dead) continue;
+      if (m.pendingPicks > 0 && !m.offer) {
+        m.offer = m.weapons.choices();
+        r.conn.sendCtrl({ t: "offer", queue: m.pendingPicks, choices: m.offer.map((c) => JSON.parse(JSON.stringify(c))) });
+      } else if (!(m.pendingPicks > 0) && r.offerOpen) r.conn.sendCtrl({ t: "offer", queue: 0, choices: [] });
+      r.offerOpen = m.pendingPicks > 0;
     }
     this.snapClock += dt;
     if (this.snapClock < 1 / SNAPSHOT_HZ) return;
@@ -506,7 +512,11 @@ export class OnlineSession {
       const me = m.profiles[m.slot];
       g.start(me.hero, m.stage, m.mode, { profiles: m.profiles, localSlot: m.slot, seed: m.seed, net: this, guest: true, bots: m.bots, difficulty: m.difficulty });
     } else if (m.t === "toast") g.toast(m.text, m.seconds || 2.5);
-    else if (m.t === "levelup") {
+    else if (m.t === "station") g.ui.station?.(m.type);
+    else if (m.t === "offer") {
+      this.offer = m.queue > 0 && m.choices.length ? m : null;
+      g.ui.dock?.(true);
+    } else if (m.t === "levelup") {
       if (this.phase !== "playing") return;
       g.state = "upgrade";
       g.audio.effect("level");
@@ -586,7 +596,16 @@ export class OnlineSession {
       const anim = m.player.weaponAnimation;
       if (anim) anim.age += dt;
     }
-    for (const e of g.enemies.pool) if (e.active) smooth(e, k);
+    for (const e of g.enemies.pool)
+      if (e.active) {
+        const ox = e.x,
+          oy = e.y;
+        smooth(e, k);
+        e.walk = (e.walk || 0) + Math.hypot(e.x - ox, e.y - oy) * 0.16 + dt * 0.6;
+        if (e.rise > 0) e.rise -= dt;
+        if (e.transformT > 0) e.transformT -= dt;
+      }
+    for (const c of g.enemies.corpses) if (c.t < 1) c.t += dt;
     for (const b of g.bots.list) {
       smooth(b, k);
       if (b.speech) b.speech.t -= dt;
@@ -628,7 +647,7 @@ export class OnlineSession {
     const g = this.game;
     if (!g.members || !g.world) return;
     // world / stage (portal transit)
-    if (s.stage !== g.world.stage || s.seed !== g.world.seed) {
+    if (s.stage !== (g.world.biome || g.world.stage) || s.seed !== g.world.seed) {
       g.world = g.newWorld(s.stage, s.seed);
       g.ambient?.reset();
       g.weather?.onStage();
@@ -640,6 +659,8 @@ export class OnlineSession {
     g.kills = s.kills;
     g.runGold = s.runGold;
     if (s.state === "upgrade" && g.state === "playing") g.state = "upgrade";
+    if (g.expedition && s.exp) g.expedition.applyNet(s.exp);
+    fill(g.enemies.pools, s.pools, (q, sq) => Object.assign(q, sq), (q) => (q.life = 0));
     const team = g.player;
     team.level = Math.max(team.level, s.level);
     team.xp = s.xp;
@@ -662,6 +683,9 @@ export class OnlineSession {
         e.x = se.x;
         e.y = se.y;
         e.poseT = 0;
+        // fresh spawn: dig up out of the ground on guest screens too
+        e.rise = se.boss || se.half ? 0 : 0.45;
+        e.walk = Math.random() * 6;
       }
       e.active = true;
       e.id = se.slot;
@@ -689,8 +713,11 @@ export class OnlineSession {
     }
     let count = 0;
     for (let i = 0; i < pool.length; i++)
-      if (!live[i]) pool[i].active = false;
-      else count++;
+      if (!live[i]) {
+        // gone since the last snapshot: play the collapse (unless it walked off-screen)
+        if (pool[i].active && Math.hypot(pool[i].x - g.player.x, pool[i].y - g.player.y) < 500) g.enemies.addCorpse(pool[i]);
+        pool[i].active = false;
+      } else count++;
     g.enemies.count = count;
     g.enemies.hash?.rebuild?.(pool);
     fill(g.enemies.projectiles, s.eproj, (q, sq) => Object.assign(q, sq, { active: true }));
@@ -808,8 +835,10 @@ export class OnlineSession {
     // arsenal (+ who carries each weapon)
     const squad = [...m.robots.list, ...m.pets.list],
       old = W.weapons;
+    m.essences = sm.essences;
     W.weapons = sm.weapons.map((x) => {
       const w = old.find((o) => o.id === x.id) || { id: x.id, cool: 0 };
+      w.mods = x.mods;
       w.level = x.level;
       w.evolved = x.evolved;
       w.disabled = x.disabled;
@@ -858,6 +887,21 @@ export class OnlineSession {
       }
     }, 2000);
     this.beat?.unref?.(); // (node test runner: never keep the process alive)
+  }
+  sendEvent(a, arg) {
+    this.conn?.sendCtrl({ t: "evt", a, arg });
+  }
+  /** Host: open a station panel on the guest who pressed [E] next to it. */
+  tellStation(member, type) {
+    const r = this.roster.find((x) => this.game.members?.[x.slot] === member);
+    r?.conn?.sendCtrl({ t: "station", type });
+  }
+  sendPick(i) {
+    this.offer = null;
+    this.conn?.sendCtrl({ t: "pick", i });
+  }
+  sendMount(id, mount) {
+    this.conn?.sendCtrl({ t: "mount", id, mount });
   }
   /** Guest presses that the host must apply (stance, from Game.cycleStance). */
   press(k, v) {

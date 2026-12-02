@@ -1,6 +1,7 @@
-import { CIVILIAN_NAMES, pick } from "./story.js?v=3.2.2";
-import { rollTier, rollPotion } from "./data.js?v=3.2.2";
-import { drawBubble } from "./BotManager.js?v=3.2.2";
+import { CIVILIAN_NAMES, pick } from "./story.js?v=3.3.0";
+import { rollTier, rollPotion } from "./data.js?v=3.3.0";
+import { drawBubble } from "./BotManager.js?v=3.3.0";
+import { drawHero } from "./Sprites.js?v=3.3.0";
 // v3.1 dynamic rescue missions. A stranded survivor calls for help while surrounded; clear the
 // threat, press [E] to rescue, escort them (they follow the squad) into the green evac beacon to
 // deliver them to the Evacuation Center for immediate rewards and permanent progress.
@@ -55,6 +56,12 @@ export class RescueManager {
     g.toast?.(`DISTRESS CALL · ${c.name.toUpperCase()} IS TRAPPED · FOLLOW THE HELP MARKER`, 3.5);
     g.bots?.onRescue?.();
     g.pets?.onDistress?.(c);
+    return c;
+  }
+  /** v3.3: a patient placed by an event (medical camp) — no ambush, no announcement. */
+  spawnQuiet(at) {
+    const c = { name: pick(CIVILIAN_NAMES, this.rand), x: at.x, y: at.y, radius: 7, hp: 50, maxHp: 50, state: "camp", invul: 0, look: (this.rand() * 4) | 0, t: 0 };
+    this.civilians.push(c);
     return c;
   }
   /** Zombies still threatening a trapped civilian. */
@@ -183,7 +190,7 @@ export class RescueManager {
       this.evac.t += dt;
       if (!this.following.length) this.evac = null;
     }
-    this.civilians = this.civilians.filter((c) => c.state === "trapped" || c.state === "following" || c.t < 3);
+    this.civilians = this.civilians.filter((c) => c.state === "trapped" || c.state === "following" || c.state === "camp" || c.t < 3);
   }
   /** On a successful run end, survivors still following are evacuated too. */
   extractFollowers() {
@@ -235,28 +242,21 @@ export class RescueManager {
         step = c.moving ? ((time * 8) | 0) % 2 : 0,
         shirt = ["#c9a227", "#5b8bd6", "#c45b7a", "#7aa35b"][c.look],
         wave = c.state === "trapped" ? Math.round(Math.sin(time * 10) * 2) : 0;
-      ctx.fillStyle = "#08110b88";
-      ctx.beginPath();
-      ctx.ellipse(x, y + 4, 7, 3, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // v3.3: full-height voxel-proportioned survivors (same rig as the squad): injured limp, waving,
+      // and running once secured
       const R = (a, b, w, h, col) => {
         ctx.fillStyle = col;
         ctx.fillRect(x + a, y + b, w, h);
       };
-      R(-4, -1 + step, 3, 5, "#3a3f4a");
-      R(1, -1 + (1 - step), 3, 5, "#3a3f4a");
-      R(-5, -11, 10, 10, shirt);
-      R(-4, -19, 8, 8, "#e0b892");
-      R(-4, -20, 8, 3, ["#3b2a20", "#d8b25a", "#1a1a1a", "#8a3a2a"][c.look]);
-      R(-2, -16, 1, 1, "#1a120e");
-      R(2, -16, 1, 1, "#1a120e");
-      R(5, -12 + wave, 2, 6, "#e0b892");
-      R(-7, -10, 2, 5, "#e0b892");
+      c.hero ||= { id: "civilian", name: c.name, color: shirt, animSeed: c.look * 1.3 };
+      c.animSeed = c.look * 1.3 + 0.4;
+      drawHero(ctx, c.hero, x, y, time, c.moving || c.state === "following", 1, c.facing ?? 0, false, { wave: c.state === "trapped" || c.state === "camp", injured: c.hp < c.maxHp * 0.6, hair: ["#3b2a20", "#d8b25a", "#1a1a1a", "#8a3a2a"][c.look] });
       // health bar
-      R(-8, -25, 16, 2, "#18261f");
-      R(-8, -25, (16 * c.hp) / c.maxHp, 2, "#ffd166");
+      R(-8, -44, 16, 2, "#18261f");
+      R(-8, -44, (16 * c.hp) / c.maxHp, 2, "#ffd166");
+      if (c.state === "camp" && ((c.t + c.look * 3) % 9) < 2.2) drawBubble(ctx, x, y - 50, ["Hold them off!", "Is the flare up yet?", "Don't let them in!", "Thank god you're here."][c.look], 1);
       if (c.state === "trapped") {
-        if (c.call > 0) drawBubble(ctx, x, y - 28, "Help! Over here!", c.call);
+        if (c.call > 0) drawBubble(ctx, x, y - 50, "Help! Over here!", c.call);
         if (this.canRescue(c) && ((time * 3) | 0) % 2) {
           ctx.font = "bold 8px monospace";
           ctx.fillStyle = "#ffd166";

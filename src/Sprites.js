@@ -1,12 +1,34 @@
+import { ease } from "./Anim.js?v=3.3.0";
+import { ARM_COLORS, LEG_COLORS } from "./Anim.js?v=3.3.0";
+import { rigBob, drawBackArm } from "./WeaponVisuals.js?v=3.3.0";
+import { drawZombieModel, drawRising, drawCorpse } from "./ZombieModels.js?v=3.3.0";
 const cache = new Map();
-export function heroSprite(hero, frame = 0) {
-  const key = "class-" + hero.id + "-" + frame;
+/**
+ * Class sprite (40×48, feet at 20,38+). part: "full" (legacy 2-frame), "body" (torso + head + gear, no
+ * arms or legs — the v3.3 rig animates those), or "legs".
+ */
+export function heroSprite(hero, frame = 0, part = "full") {
+  const key = "class-" + hero.id + "-" + frame + "-" + part;
   if (cache.has(key)) return cache.get(key);
   const c = document.createElement("canvas");
   c.width = 40;
   c.height = 48;
   const ctx = c.getContext("2d");
+  const body = part !== "legs",
+    limbs = part === "full";
+  // R: torso/head/gear · A: arms (rig draws them) · L: legs (rig draws them)
   const R = (x, y, w, h, color) => {
+    if (!body) return;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  };
+  const A = (x, y, w, h, color) => {
+    if (!limbs) return;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  };
+  const L = (x, y, w, h, color) => {
+    if (part === "body") return;
     ctx.fillStyle = color;
     ctx.fillRect(x, y, w, h);
   };
@@ -14,13 +36,13 @@ export function heroSprite(hero, frame = 0) {
     step = frame % 2;
   const skin = "#d5b18b",
     dark = "#18232a";
-  R(12, 34, 6, 8 + step, dark);
-  R(23, 34, 6, 9 - step, dark);
-  R(10, 39 + step, 9, 4, "#343c3b");
-  R(23, 40 - step, 9, 4, "#343c3b");
+  L(12, 34, 6, 8 + step, dark);
+  L(23, 34, 6, 9 - step, dark);
+  L(10, 39 + step, 9, 4, "#343c3b");
+  L(23, 40 - step, 9, 4, "#343c3b");
   R(11, 20, 19, 16, hero.color);
-  R(7, 22 + step, 5, 13, skin);
-  R(30, 22 - step, 5, 13, skin);
+  A(7, 22 + step, 5, 13, skin);
+  A(30, 22 - step, 5, 13, skin);
   R(13, 8, 15, 14, skin);
   R(14, 14, 3, 2, dark);
   R(24, 14, 2, 2, dark);
@@ -31,8 +53,8 @@ export function heroSprite(hero, frame = 0) {
     R(13, 24, 5, 5, "#9ba276");
     R(22, 24, 5, 5, "#9ba276");
     R(19, 20, 3, 16, "#bcaa78");
-    R(8, 30, 5, 5, "#445342");
-    R(29, 30, 5, 5, "#445342");
+    A(8, 30, 5, 5, "#445342");
+    A(29, 30, 5, 5, "#445342");
   }
   if (id === "warrior") {
     R(9, 20, 23, 16, "#778995");
@@ -44,8 +66,8 @@ export function heroSprite(hero, frame = 0) {
     R(11, 4, 19, 9, "#84939c");
     R(14, 8, 13, 6, "#354854");
     R(19, 5, 4, 16, "#b8c0bd");
-    R(14, 41, 4, 3, "#aab5b7");
-    R(25, 41, 4, 3, "#aab5b7");
+    L(14, 41, 4, 3, "#aab5b7");
+    L(25, 41, 4, 3, "#aab5b7");
   }
   if (id === "archer") {
     R(10, 5, 20, 14, "#365e38");
@@ -70,8 +92,8 @@ export function heroSprite(hero, frame = 0) {
     R(13, 18, 16, 6, "#5b4966");
     R(11, 24, 20, 3, "#897392");
     R(17, 27, 5, 10, "#594762");
-    R(8, 23, 4, 12, "#373347");
-    R(30, 23, 4, 12, "#373347");
+    A(8, 23, 4, 12, "#373347");
+    A(30, 23, 4, 12, "#373347");
   }
   if (id === "mage") {
     ctx.fillStyle = "#5268a0";
@@ -83,8 +105,8 @@ export function heroSprite(hero, frame = 0) {
     ctx.fill();
     R(16, 22, 4, 16, "#b5a0d5");
     R(8, 37, 26, 3, "#baafdc");
-    R(8, 19, 5, 13, "#6e78ae");
-    R(28, 19, 6, 13, "#6e78ae");
+    A(8, 19, 5, 13, "#6e78ae");
+    A(28, 19, 6, 13, "#6e78ae");
     ctx.fillStyle = "#657bb2";
     ctx.beginPath();
     ctx.moveTo(20, 0);
@@ -121,8 +143,8 @@ export function heroSprite(hero, frame = 0) {
     R(19, 23, 3, 14, "#44596d");
     R(30, 10, 8, 3, "#677b8c");
     R(34, 13, 4, 3, "#526b7f");
-    R(8, 24, 4, 11, "#223344");
-    R(30, 24, 4, 11, "#223344");
+    A(8, 24, 4, 11, "#223344");
+    A(30, 24, 4, 11, "#223344");
   }
   if (id === "farmer") {
     R(11, 20, 20, 16, "#9d7b51");
@@ -134,8 +156,8 @@ export function heroSprite(hero, frame = 0) {
     R(9, 5, 23, 8, "#c9aa5f");
     R(4, 12, 33, 4, "#e3c67f");
     R(10, 10, 22, 3, "#9a793e");
-    R(12, 36, 6, 7, "#4e7293");
-    R(24, 36, 6, 7, "#4e7293");
+    L(12, 36, 6, 7, "#4e7293");
+    L(24, 36, 6, 7, "#4e7293");
   }
   if (id === "arbalist") {
     R(9, 20, 23, 16, "#66664e");
@@ -151,26 +173,90 @@ export function heroSprite(hero, frame = 0) {
   cache.set(key, c);
   return c;
 }
-export function drawHero(
-  ctx,
-  hero,
-  x,
-  y,
-  time,
-  moving = true,
-  scale = 1,
-  angle = 0,
-  flash = false,
-) {
+/**
+ * v3.3 rigged survivor. Legs walk on a smooth gait, the torso bobs/breathes and leans into movement, arms
+ * swing — or, with opts.holding, reach to the class weapon (back arm here, front arm in drawHeldWeapon).
+ * opts: { entity, holding, hurt, dash, downed }
+ */
+export function drawHero(ctx, hero, x, y, time, moving = true, scale = 1, angle = 0, flash = false, opts = {}) {
+  const e = opts.entity || { hero, moving, aimAngle: angle },
+    seed = e.animSeed || 0,
+    dir = Math.cos(angle) < 0 ? -1 : 1,
+    phase = time * 9 + seed,
+    bob = rigBob({ moving, animSeed: seed }, time) * (opts.injured ? 0.6 : 1),
+    lean = (moving ? 0.07 : 0) + (opts.injured ? 0.1 : 0),
+    hurt = opts.hurt ? Math.min(1, opts.hurt) : 0,
+    [legC, bootC] = LEG_COLORS[hero.id] || ["#18232a", "#343c3b"],
+    [sleeve, hand] = ARM_COLORS[hero.id] || ARM_COLORS.soldier;
+  // dash after-images
+  if (opts.dash) {
+    ctx.save();
+    for (let i = 3; i >= 1; i--) {
+      ctx.globalAlpha = 0.12 * i;
+      ctx.translate(-opts.dash[0] * 5, -opts.dash[1] * 5);
+      ctx.drawImage(heroSprite(hero, 0, "full"), Math.round(x) - 20, Math.round(y) - 38);
+    }
+    ctx.restore();
+  }
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y));
-  ctx.scale(Math.cos(angle) < 0 ? -scale : scale, scale);
   ctx.fillStyle = "#06101a88";
   ctx.beginPath();
-  ctx.ellipse(0, 5, 12, 4, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 5, 12 - bob, 4, 0, 0, Math.PI * 2);
   ctx.fill();
   if (flash) ctx.filter = "brightness(2)";
-  ctx.drawImage(heroSprite(hero, moving ? ((time * 8) | 0) % 2 : 0), -20, -38);
+  ctx.scale(dir * scale * (1 + hurt * 0.08), scale * (1 - hurt * 0.07));
+  // legs: alternate stride with lift on the forward swing
+  for (const [lx, off] of [[-8, 0], [3, Math.PI]]) {
+    const sw = moving ? Math.sin(phase + off) : 0,
+      lift = moving ? Math.max(0, Math.cos(phase + off)) * 2 : 0;
+    const fx = Math.round(lx + sw * 2.6);
+    ctx.fillStyle = legC;
+    ctx.fillRect(fx, -4 - Math.round(lift), 6, 6);
+    ctx.fillStyle = bootC;
+    ctx.fillRect(fx - 2 + (sw > 0 ? 1 : 0), 1 - Math.round(lift), 9, 4);
+  }
+  ctx.save();
+  ctx.translate(0, -Math.round(bob));
+  ctx.rotate(lean);
+  if (!(opts.holding && opts.entity)) {
+    // free arms swing opposite the legs (or hang and sway when idle)
+    for (const [sx, off, back] of [[-10, Math.PI, true], [11, 0, false]]) {
+      let sw = moving ? Math.sin(phase + off) * 0.55 : Math.sin(time * 2.4 + seed + off) * 0.08;
+      // waving for help: the front arm goes up and sways overhead
+      if (opts.wave && !back) sw = Math.PI - 0.35 + Math.sin(time * 9 + seed) * 0.45;
+      ctx.save();
+      ctx.translate(sx, -16);
+      ctx.rotate(sw);
+      ctx.fillStyle = sleeve;
+      ctx.fillRect(-2, 0, 5, 9);
+      ctx.fillStyle = hand;
+      ctx.fillRect(-2, 9, 5, 4);
+      ctx.restore();
+      if (back) {
+        ctx.drawImage(heroSprite(hero, 0, "body"), -20, -38);
+        if (opts.hair) {
+          ctx.fillStyle = opts.hair;
+          ctx.fillRect(-7, -31, 15, 4);
+          ctx.fillRect(-7, -27, 2, 5);
+        }
+      }
+    }
+  } else {
+    ctx.restore();
+    ctx.restore();
+    // back arm (behind the torso) reaches to the rear grip, drawn in world space by WeaponVisuals
+    drawBackArm(ctx, e, x, y, time);
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    if (flash) ctx.filter = "brightness(2)";
+    ctx.scale(dir * scale * (1 + hurt * 0.08), scale * (1 - hurt * 0.07));
+    ctx.save();
+    ctx.translate(0, -Math.round(bob));
+    ctx.rotate(lean);
+    ctx.drawImage(heroSprite(hero, 0, "body"), -20, -38);
+  }
+  ctx.restore();
   ctx.restore();
 }
 export function sprite(kind, color = "#8ba774", variant = 0) {
@@ -256,42 +342,38 @@ export function drawSprite(
 // a canvas or sprite object in the combat loop.
 export function drawEnemySprite(ctx, e, x, y, time, flip = 1) {
   if (e.boss || e.half) return drawBossSprite(ctx, e, x, y, time, flip);
-  const crawl = e.type === "crawler", boss = e.boss || e.half;
-  const step = ((time * (crawl ? 11 : 8) + e.id) | 0) % 2;
   ctx.save();
-  ctx.translate(Math.round(x), Math.round(y)); ctx.scale(flip * (boss ? 1.55 : 1), boss ? 1.55 : 1);
-  ctx.fillStyle = "#08110b88"; ctx.beginPath(); ctx.ellipse(0, 5, crawl ? 13 : 11, 4, 0, 0, Math.PI * 2); ctx.fill();
-  if (e.hit > 0) ctx.filter = "brightness(2.4)";
-  const R=(a,b,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(a,b,w,h)};
-  if (boss) {
-    R(-12,-15,24,28,e.color); R(-17,-10,6,20,e.color); R(12,-10,6,20,e.color); R(-9,11,6,10,"#222b29"); R(4,11,6,10,"#222b29"); R(-8,-29,16,16,e.color);
-    if(e.type==="panzer"){R(-13,-31,26,7,"#68736b");R(8,-12,20,5,"#4e574f");R(22,-11,7,3,"#ff9c58");}
-    else if(e.type==="george"){R(-14,-18,28,10,"#597c93");R(-10,-31,20,8,"#b9d4df");R(-6,-25,12,3,"#435664");}
-    else if(e.type==="thief"){R(-15,-22,30,9,"#4a385d");R(-11,-29,22,9,"#2d283d");R(-6,-25,4,2,"#d9c6ff");R(3,-25,4,2,"#d9c6ff");}
-    else if(e.type==="megaton"||e.half){R(-10,-22,20,10,"#798c42");R(-5,-18,10,3,"#dff182");R(-17,-4,34,5,"#6f8c4a");}
-    else { R(-18,-25,10,12,e.color);R(-5,-32,10,18,e.color);R(8,-25,10,12,e.color);R(-16,-22,5,4,"#ffdc8a");R(-2,-29,5,4,"#ffdc8a");R(12,-22,5,4,"#ffdc8a"); }
-  } else if(crawl) {
-    R(-15,-4,29,9,e.color);R(-10,-13,12,11,"#91a885");R(3,-7,13,4,"#4d654d");R(-13,4,8,3,"#27362d");R(6,4,9,3,"#27362d");R(-7,-10,3,2,"#ffd778");
-  } else {
-    R(-7,0,5,8+step,"#19241f");R(4,0,5,8+(1-step),"#19241f");R(-8,-13,16,14,e.color);R(-11,-11+step,4,11,"#78906b");R(7,-11-step,4,11,"#78906b");R(-6,-24,12,12,"#8eac79");R(-6,-25,12,4,"#3d5040");R(-5,-19,3,2,"#ffd778");R(3,-19,2,2,"#ffd778");
-    if(e.type==="thrower"){R(7,-14,13,4,"#7c6651");R(18,-16,6,6,"#a29473");}
-    if(e.type==="runner"){R(-10,-8,22,3,"#a65c55");}
-    if(e.type==="tank"){R(-11,-16,22,18,"#53656a");R(-9,-27,18,6,"#89999a");}
-    if(e.type==="exploder"){R(-3,-19,7,7,"#f0c56c");R(-2,-18,5,5,"#ff8d56");}
+  ctx.translate(Math.round(x), Math.round(y));
+  ctx.scale(flip, 1);
+  // hit reaction: squash + flash
+  if (e.hit > 0) {
+    const k = Math.min(1, e.hit / 0.1);
+    ctx.scale(1 + 0.12 * k, 1 - 0.1 * k);
+    ctx.filter = "brightness(2.4)";
   }
+  if (e.rage > 0) ctx.filter = "saturate(1.8) brightness(1.15)";
+  const draw = () => drawZombieModel(ctx, e, time, flip);
+  if (e.rise > 0) drawRising(ctx, e, time, flip, draw);
+  else draw();
   ctx.restore();
 }
-
+/** A falling, fading body left where a zombie died. */
+export function drawCorpseSprite(ctx, c, x, y, time) {
+  if (c.boss) return drawCorpse(ctx, c, x, y, time, () => drawBossSprite(ctx, { ...c.snap, hit: 0, pose: "recover", poseT: 1, move: null }, 0, 0, time, 1, true));
+  drawCorpse(ctx, c, x, y, time, () => drawZombieModel(ctx, { type: c.type, color: c.color, id: c.id, walk: 0 }, time, 1));
+}
 
 /**
  * v2.4 boss remodels. Detailed pixel-zombie designs drawn at an integer 2× pixel scale (crisp), feet at
  * (0,0). Pose comes from the boss move state: e.pose = "walk" | "windup" | "attack" | "recover", with
  * e.poseT in 0..1. Phase two shifts palettes and adds glow.
  */
-export function drawBossSprite(ctx, e, x, y, time, flip = 1) {
+export function drawBossSprite(ctx, e, x, y, time, flip = 1, still = false) {
   const S = e.half ? 1.5 : 2,
     pose = e.pose || "walk",
-    k = Math.max(0, Math.min(1, e.poseT || 0)),
+    raw = Math.max(0, Math.min(1, e.poseT || 0)),
+    // v3.3: eased pose progress — wind-ups gather slowly, strikes snap out, recoveries settle
+    k = pose === "windup" ? ease.inOut(raw) : pose === "attack" ? ease.out(raw) : pose === "recover" ? ease.inOut(raw) : raw,
     step = pose === "walk" ? ((time * 6 + e.id) | 0) % 2 : 0,
     bob = pose === "walk" ? step : 0,
     p2 = !!e.phase2;
@@ -303,6 +385,28 @@ export function drawBossSprite(ctx, e, x, y, time, flip = 1) {
   ctx.fill();
   if (pose === "blink") ctx.globalAlpha = 0.25 + 0.75 * Math.abs(Math.cos(k * Math.PI));
   ctx.scale(flip * S, S);
+  if (!still) {
+    // v3.3 body language: breathing, heavy gait bob, wind-up stretch, impact squash, phase-two surge
+    const breathe = Math.sin(time * 2.2 + (e.id || 0)) * 0.025,
+      gait = pose === "walk" ? Math.abs(Math.sin((e.walk ?? time * 5) * 1)) * 0.035 : 0;
+    let sx = 1 - breathe * 0.5,
+      sy = 1 + breathe - gait;
+    if (pose === "windup") {
+      sx -= 0.06 * k;
+      sy += 0.08 * k;
+    } else if (pose === "attack") {
+      const hit = 1 - k;
+      sx += 0.12 * hit;
+      sy -= 0.1 * hit;
+    }
+    if (e.transformT > 0) {
+      const tk = e.transformT / 1.2,
+        pulse = Math.sin(tk * Math.PI * 6) * 0.08 * tk;
+      sx += pulse;
+      sy += pulse;
+    }
+    ctx.scale(sx, sy);
+  }
   if (e.hit > 0) ctx.filter = "brightness(2.2)";
   const R = (a, b, w, h, c) => {
     ctx.fillStyle = c;
@@ -329,6 +433,10 @@ export function drawBossSprite(ctx, e, x, y, time, flip = 1) {
     ctx.translate(lean, -bob);
     R(-12, -24, 6, 12, "#4a3a2a"); // fuel tank (back)
     R(-11, -23, 4, 10, `rgba(255,${120 + 80 * tankGlow | 0},60,${0.35 + 0.65 * tankGlow})`);
+    // jet-pack thrusters sputter under the tank (roar during a lunge)
+    const jet = pose === "attack" ? 6 : pose === "walk" ? 2 + (((time * 18) | 0) % 3) : 1;
+    R(-11, -12, 4, jet, "#ff8a3a");
+    R(-10, -12, 2, Math.max(1, jet - 2), "#ffe08a");
     R(-8, -22, 16, 14, "#5b665e");
     R(-8, -22, 16, 2, "#8a978b");
     R(-6, -18, 12, 1, "#3c443e");
@@ -375,7 +483,10 @@ export function drawBossSprite(ctx, e, x, y, time, flip = 1) {
     R(-17, -10 + raise, 7, 4, "#6b4a56");
     R(10, -10 + raise, 7, 4, "#6b4a56");
     const heads = e.heads ?? 3;
-    const head = (hx, hy, alive) => {
+    const head = (hx0, hy0, alive) => {
+      // each head sways on its own rhythm
+      const hx = hx0 + Math.round(Math.sin(time * 2.6 + hx0) * 1),
+        hy = hy0 + Math.round(Math.cos(time * 2.1 + hx0 * 0.7) * 1);
       if (!alive) {
         R(hx - 2, hy + 4, 4, 3, gore);
         return;

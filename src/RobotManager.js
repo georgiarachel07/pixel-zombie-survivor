@@ -1,6 +1,6 @@
-import { voxelFrame, drawVoxel, mountPoint } from "./VoxelModels.js?v=3.2.2";
-import { drawMounts } from "./WeaponVisuals.js?v=3.2.2";
-import { STANCES } from "./data.js?v=3.2.2";
+import { voxelFrame, drawVoxel, mountPoint } from "./VoxelModels.js?v=3.3.0";
+import { drawMounts } from "./WeaponVisuals.js?v=3.3.0";
+import { STANCES } from "./data.js?v=3.3.0";
 // v3.0 Assistant Robot "Unit-7": always deployed, hovers over your shoulder and carries weapon mounts.
 // (The Robot Sword / Robot Gun level-up skills still add their own self-armed bots in WeaponSystem.)
 export class RobotManager {

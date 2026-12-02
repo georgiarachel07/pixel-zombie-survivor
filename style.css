@@ -1569,3 +1569,378 @@ a {
 #team-hud .mate.dead {
   opacity: 0.5;
 }
+
+/* v3.3 · non-pausing level-up dock (left side) */
+#level-dock {
+  position: absolute;
+  left: 8px;
+  top: 26%;
+  width: 196px;
+  z-index: 6;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  background: rgba(30, 27, 36, 0.86);
+  border: 1px solid #a3e635;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px #000, 0 6px 18px #0008;
+  animation: dock-in 0.18s ease-out;
+  image-rendering: pixelated;
+  font-family: "Press Start 2P", ui-monospace, monospace;
+  pointer-events: auto;
+}
+@keyframes dock-in {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+}
+#level-dock .dock-head b {
+  display: block;
+  color: #a3e635;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+#level-dock .dock-head small {
+  color: #b9b4c8;
+  font-size: 8px;
+}
+#level-dock .dock-q {
+  font-style: normal;
+  color: #ffe08a;
+}
+#level-dock .dock-card {
+  display: grid;
+  grid-template-columns: 14px 16px 1fr;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  padding: 5px 6px;
+  background: #26222e;
+  border: 1px solid #3b3547;
+  border-radius: 4px;
+  color: #eee;
+  font-size: 9px;
+  cursor: pointer;
+}
+#level-dock .dock-card:hover,
+#level-dock .dock-card.on {
+  border-color: #a3e635;
+  background: #2f2a3a;
+}
+#level-dock .dock-card.mini {
+  grid-template-columns: 14px 1fr;
+}
+#level-dock .dock-card canvas {
+  width: 16px;
+  height: 16px;
+  image-rendering: pixelated;
+}
+#level-dock .dock-card span b {
+  display: block;
+  font-size: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#level-dock .dock-card small {
+  color: #9b95ab;
+  font-size: 7px;
+}
+#level-dock kbd {
+  color: #1e1b24;
+  background: #a3e635;
+  border-radius: 2px;
+  font-size: 8px;
+  text-align: center;
+  padding: 1px 0;
+}
+@media (max-width: 640px) {
+  #level-dock {
+    top: auto;
+    bottom: 72px;
+    width: 170px;
+  }
+}
+
+/* v3.3 · Expedition star chart */
+.star-chart {
+  max-width: 640px;
+  background: #1e1b24;
+  border: 1px solid #a3e635;
+  border-radius: 8px;
+}
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
+}
+.chart-stats {
+  display: flex;
+  gap: 10px;
+  font-size: 10px;
+  color: #ffe08a;
+}
+.chart-svg {
+  width: 100%;
+  height: auto;
+  background: radial-gradient(ellipse at 50% 30%, #2c2638, #141119);
+  border: 1px solid #3b3547;
+  border-radius: 6px;
+  margin: 8px 0;
+}
+.chart-svg line {
+  stroke: #4a4358;
+  stroke-width: 2;
+  stroke-dasharray: 3 3;
+}
+.chart-svg line.lit {
+  stroke: #a3e635;
+  stroke-dasharray: none;
+}
+.chart-svg .star {
+  fill: #e8e2ff;
+  animation: twinkle 2.4s infinite alternate;
+}
+@keyframes twinkle {
+  from {
+    opacity: 0.15;
+  }
+  to {
+    opacity: 0.9;
+  }
+}
+.chart-svg .node circle {
+  fill: #26222e;
+  stroke: var(--c);
+  stroke-width: 2;
+}
+.chart-svg .node text {
+  fill: var(--c, #ddd);
+  font: bold 11px monospace;
+  text-anchor: middle;
+  pointer-events: none;
+}
+.chart-svg .node {
+  opacity: 0.45;
+}
+.chart-svg .node.done {
+  opacity: 0.7;
+}
+.chart-svg .node.done circle {
+  fill: #3b4a26;
+}
+.chart-svg .node.open {
+  opacity: 1;
+  cursor: pointer;
+}
+.chart-svg .node.open circle {
+  animation: node-pulse 1s infinite alternate;
+  fill: #2f2a3a;
+}
+.chart-svg .node.open:hover circle {
+  fill: #a3e63544;
+}
+@keyframes node-pulse {
+  from {
+    stroke-width: 2;
+  }
+  to {
+    stroke-width: 4;
+  }
+}
+.chart-info {
+  min-height: 18px;
+  font-size: 11px;
+}
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 9px;
+  color: #9b95ab;
+  margin: 6px 0;
+}
+/* station & essence panels */
+.panel.station,
+.panel.essences,
+.panel.finale {
+  background: #1e1b24;
+  border: 1px solid #a3e635;
+  border-radius: 8px;
+}
+.station-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+  margin: 8px 0;
+}
+.station-grid button {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  padding: 8px;
+  background: #26222e;
+  border: 1px solid #3b3547;
+  border-radius: 4px;
+}
+.station-grid button:not(:disabled):hover {
+  border-color: #a3e635;
+}
+.station-grid small {
+  color: #9b95ab;
+  font-size: 9px;
+}
+.station-grid i {
+  font-style: normal;
+  color: #ffe08a;
+  font-size: 10px;
+}
+.ess-weapons {
+  display: grid;
+  gap: 6px;
+}
+.ess-weapon {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  padding: 6px 8px;
+  border: 1px solid #3b3547;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.ess-weapon:hover {
+  border-color: #a3e635;
+}
+.ess-weapon .sockets {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.gem,
+.socket {
+  display: grid;
+  padding: 4px 6px;
+  border: 1px solid var(--c, #3b3547);
+  border-radius: 4px;
+  font-size: 9px;
+  color: var(--c, #9b95ab);
+  background: #26222e;
+  cursor: pointer;
+}
+.gem small {
+  color: #9b95ab;
+  font-size: 8px;
+}
+.gem.sel {
+  outline: 2px solid #a3e635;
+}
+.socket.empty {
+  border-style: dashed;
+  opacity: 0.5;
+  cursor: default;
+}
+.ess-inv {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 4px;
+}
+/* cutscene */
+.cutscene {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+}
+.cutscene .bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 13%;
+  background: #000;
+  animation: bar-in 0.4s ease-out;
+}
+.cutscene .bar.top {
+  top: 0;
+}
+.cutscene .bar.bottom {
+  bottom: 0;
+}
+@keyframes bar-in {
+  from {
+    height: 0;
+  }
+}
+.cut-card {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 15%;
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 10px;
+  background: rgba(30, 27, 36, 0.92);
+  border: 1px solid #a3e635;
+  border-radius: 6px;
+}
+.cut-portrait {
+  width: 64px;
+  height: 64px;
+  image-rendering: pixelated;
+  border: 1px solid #3b3547;
+}
+.cut-card b {
+  display: block;
+  color: #a3e635;
+  letter-spacing: 1px;
+}
+.cut-card p {
+  margin: 4px 0 0;
+  font-family: ui-monospace, monospace;
+}
+.caret {
+  animation: twinkle 0.5s infinite alternate;
+  font-style: normal;
+}
+.cut-actions {
+  position: absolute;
+  right: 6%;
+  bottom: 4%;
+  display: flex;
+  gap: 6px;
+}
+#level-dock kbd {
+  width: 14px;
+}
+#level-dock[hidden] {
+  display: none;
+}
+#arena.charting #command,
+#arena.charting #interact,
+#arena.charting #skill,
+#arena.charting #dash,
+#arena.charting #level-dock {
+  display: none !important;
+}
+.codex-pads {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+}
+.codex-pads .pad {
+  border: 1px solid #a3e635;
+  border-radius: 4px;
+  padding: 6px 8px;
+  background: #1e1b24;
+}
+.codex-pads .pad p {
+  margin: 4px 0 0;
+  font-size: 10px;
+}
+.codex-pads .pad.locked {
+  border-color: #3b3547;
+  opacity: 0.55;
+}
