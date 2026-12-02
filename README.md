@@ -32,7 +32,7 @@ npm run check
 - **Ambient critters:** PixelFX bats, birds, butterflies, flying skulls and eyeballs per stage. Skulls and eyeballs telegraph, then swoop for light damage. Dash through them to pop them for XP.
 - **Co-op lobby (presence co-op):** host or join a 5-character room code. Each survivor fights their own horde and sees partners as named ghosts on the same stage. LOCAL works between tabs/windows of the same browser (BroadcastChannel, localStorage fallback). DIRECT uses WebRTC with copy/paste offer/answer codes and needs no server on a shared network. ONLINE room codes need a WebSocket signaling relay (`window.DEADWOOD_SIGNALING_URL` or `localStorage["deadwood-signaling-url"]`); without one, the lobby says so explicitly. Optional ICE servers go in `window.DEADWOOD_ICE_SERVERS`.
 - **v3.0 Squad & companions:**
-  - Your survivor never attacks directly. Every weapon and skill is mounted on **Unit-7** (your Assistant Robot, always deployed) or on **combat pets** you adopt in the shop's **Pet Kennel**:
+  - You wield your class's signature weapon yourself (v3.0.1 restored this, and the Greatsword). Any weapon you unlock can be wielded by you or mounted on **Unit-7** (your Assistant Robot, always deployed) or on **combat pets** you adopt in the shop's **Pet Kennel**:
     - Scrap Hound: melee speed
     - Rift Cat: gun pierce and crit
     - Iron Tortoise: Shield charges and radius
@@ -40,8 +40,9 @@ npm run check
     - Mini Golem: area, knockback and pickup range
   - Pets level 1–5, a second pet slot can be unlocked, and each pet is a real **voxel model** with idle, run and attack animations. The same data will feed the planned 3D renderer.
   - At level-up you choose which companion wields each new weapon. Evolutions upgrade the mounted gear (twin chainsaws, flaming pitchfork tines, gold-trimmed shield plates).
-  - **Q** toggles GUARD (squad stays close) and HUNT (companions chase nearby zombies). Class attack skills are carried out by Unit-7.
-  - The **Greatsword has been removed**. The Warrior now deploys an Iron Tortoise projecting the new **Aegis Shield**: orbiting plates block (and from Lv3 reflect) projectiles, and stored charges absorb hits and knock zombies back.
+  - **Q** toggles GUARD (squad stays close) and HUNT (companions chase nearby zombies).
+  - New **Aegis Shield** weapon (best on an Iron Tortoise): orbiting plates block (and from Lv3 reflect) projectiles, and stored charges absorb hits and knock zombies back.
+  - **v3.0.1 hotfix:** the Warrior and his **Greatsword** are fully restored (a wide 150° heavy sweep, up to 180° evolved, with heavy knockback and a metallic PixelFX trail), class skills cast from the survivor again, and a regression test now guards every weapon, passive, potion and gear tier.
   - New **Overdrive Oil** (companions attack 50% faster) and **Capacitor Cell** (refill shield charges) potions. Smashed crates, ruins and rubble can drop potions.
 - **v2.4:**
   - **Bosses** have new detailed pixel-zombie designs with wind-up and attack poses. Every attack is telegraphed on the ground for at least 0.6 s, so it can be dodged: Panzer claw lunge (red lane) and flame cone, Margwa slam shockwave, Thief blink-strike (X marker), Megaton toxic shockwave, George spotlight slam. Impacts use PixelFX ground-slam, quake, hit-spark and blunt-hit.
@@ -78,12 +79,12 @@ These are unofficial fan-inspired boss names. The project is not affiliated with
 
 ## Class skills and combat
 
-Every class has a distinct original pixel sprite, visible equipment, and direction-aware held weapon animation. Weapons rotate independently of body facing to the precise target angle. Daggers cross-slash; holy swords and pitchforks thrust into narrow world-space hitboxes. Hits apply directional knockback and chainsaw/dagger hits bleed over time.
+Every class has a distinct original pixel sprite, visible equipment, and direction-aware held weapon animation. Weapons rotate independently of body facing to the precise target angle. Greatswords sweep through wide arc hitboxes; daggers cross-slash; holy swords and pitchforks thrust into narrow world-space hitboxes. Hits apply directional knockback and chainsaw/dagger hits bleed over time.
 
 | Class | Starter | Signature skill (E) | Base cooldown |
 |---|---|---|---|
 | Soldier | Assault Rifle | Tactical Airdrop: delayed crushing supply crate; collectible 6s rapid-fire buff | 22s |
-| Warrior | Aegis Shield (on an Iron Tortoise) | Whirlwind Strike: Unit-7 spins a full-circle shockwave | 15s |
+| Warrior | Greatsword | Whirlwind Strike: full-circle damage and knockback | 15s |
 | Archer | Longbow | Arrow Rain: area volley after 1s | 18s |
 | Rogue | Dual Daggers | Shadow Dash: teleport through enemies, 1.5s immunity, bleeding trail | 14s |
 | Paladin | Holy Sword + Holy Circle | Divine Aegis: 4s immunity and expanding damage aura | 24s |

@@ -1,6 +1,6 @@
-import { voxelFrame, drawVoxel, mountPoint } from "./VoxelModels.js?v=3.0.0";
-import { drawMounts } from "./WeaponVisuals.js?v=3.0.0";
-import { PETS, STANCES, WEAPON_FAMILY, HEROES } from "./data.js?v=3.0.0";
+import { voxelFrame, drawVoxel, mountPoint } from "./VoxelModels.js?v=3.0.1";
+import { drawMounts } from "./WeaponVisuals.js?v=3.0.1";
+import { PETS, STANCES, WEAPON_FAMILY, HEROES } from "./data.js?v=3.0.1";
 // v3.0 combat pets (bought in the Kennel) and the squad registry. Every weapon instance carries
 // `w.mount` = the id of the companion that wields it; WeaponSystem fires from that companion.
 const SLOTS = [
@@ -64,15 +64,19 @@ export class PetManager {
   }
   autoAssign(w) {
     if (!w || w.mount) return w?.mount;
+    // The class's signature starter stays in the survivor's own hands.
+    if (w.id === this.game.player.hero.weapon && !this.game.weapons?.weapons?.some((x) => x !== w && x.mount === "player"))
+      return (w.mount = "player");
     if (w.id === "robotSword" || w.id === "robotGun") return (w.mount = "self");
     const c = this.bestFor(w.id, w);
     w.mount = c ? c.id : null;
     return w.mount;
   }
   assign(w, id) {
-    if (w && this.byId(id)) w.mount = id;
+    if (w && (id === "player" || this.byId(id))) w.mount = id;
   }
   ownerOf(w) {
+    if (w?.mount === "player") return this.game.player;
     return w?.mount && w.mount !== "self" ? this.byId(w.mount) : null;
   }
   /** Trait strength scales with kennel level (1–5). */

@@ -13,7 +13,7 @@ import { RobotManager } from "../src/RobotManager.js";
 import { World } from "../src/World.js";
 import { Save } from "../src/Save.js";
 import { MODELS, voxelFrame, renderVoxels, Voxels } from "../src/VoxelModels.js";
-import { HEROES, MODES, WEAPONS, PETS, WEAPON_FAMILY, STANCES, POTIONS } from "../src/data.js";
+import { HEROES, MODES, WEAPONS, PASSIVES, GEAR, PETS, WEAPON_FAMILY, STANCES, POTIONS } from "../src/data.js";
 
 const meta = { hp: 0, attack: 0, speed: 0, armor: 0, magnet: 0 };
 function squadGame(hero = "soldier", loadout = ["hound"], owned = { hound: 1 }) {
@@ -55,29 +55,61 @@ const step = (g, n = 1) => {
   }
 };
 
-test("the Greatsword is gone from data, the level-up pool and every starter", () => {
-  assert.equal(WEAPONS.slash, undefined);
-  assert.ok(!HEROES.some((h) => h.weapon === "slash"));
+test("REGRESSION GUARD: the Greatsword and Warrior kit are restored and no registry entries are lost", () => {
+  for (const id of ["rifle", "slash", "bow", "knife", "fireball", "holy", "shuriken", "bolt", "tornado", "thunder", "robot", "robotSword", "robotGun", "wunder", "daggers", "sword", "pitchfork", "chainsaw", "necro", "shield"])
+    assert.ok(WEAPONS[id], `weapon ${id} must exist`);
+  for (const id of ["armor", "boots", "magnet", "cooldown", "battery", "crit", "lifesteal"]) assert.ok(PASSIVES[id], `passive ${id}`);
+  for (const id of ["heal", "bigheal", "haste", "iron", "magnet", "rage", "overdrive", "recharge"]) assert.ok(POTIONS[id], `potion ${id}`);
+  for (const slot of ["armor", "helmet"]) for (const t of [1, 2, 3]) assert.ok(GEAR[slot][t], `${slot} T${t}`);
+  assert.equal(HEROES.length, 9);
+  const warrior = HEROES.find((h) => h.id === "warrior");
+  assert.equal(warrior.weapon, "slash");
+  assert.ok(WEAPONS.slash.melee === "arc" && WEAPONS.slash.width >= (140 * Math.PI) / 180 && WEAPONS.slash.width <= Math.PI);
   const g = squadGame("warrior");
-  for (let i = 0; i < 60; i++) assert.ok(!g.weapons.choices().some((c) => c.id === "slash"));
-  assert.equal(HEROES.find((h) => h.id === "warrior").weapon, "shield");
+  assert.equal(g.weapons.weapons[0].id, "slash");
+  assert.equal(g.weapons.weapons[0].mount, "player", "the Warrior swings the Greatsword himself");
+  assert.equal(g.weapons.ownerOf(g.weapons.weapons[0]), g.player);
+  const seen = new Set();
+  const g2 = squadGame("soldier");
+  for (let i = 0; i < 80; i++) for (const c of g2.weapons.choices()) seen.add(c.id);
+  assert.ok(seen.has("slash"), "Greatsword is back in the level-up pool");
+});
+
+test("the restored Greatsword cleaves several zombies in a wide arc with knockback and a steel trail", () => {
+  const g = squadGame("warrior");
+  const zs = [-0.9, -0.3, 0.3, 0.9].map((a) => {
+    const z = g.enemies.spawn("normal", g.player.x + Math.cos(a) * 45, g.player.y + Math.sin(a) * 45);
+    z.hp = z.maxHp = 1e6;
+    return z;
+  });
+  for (let i = 0; i < 40; i++) {
+    g.time += 1 / 60;
+    g.enemies.hash.rebuild(g.enemies.pool);
+    g.weapons.update(1 / 60);
+  }
+  assert.ok(zs.filter((z) => z.hp < z.maxHp).length >= 3, "cleave hits most of the front line");
+  assert.ok(zs.some((z) => Math.hypot(z.kx, z.ky) > 10), "heavy knockback");
+  assert.ok(g.fx.plays.includes("sword-slash:steel"), "metallic PixelFX trail");
 });
 
 test("every weapon has a family and is auto-mounted on a companion (never the survivor)", () => {
   for (const id of Object.keys(WEAPONS)) assert.ok(WEAPON_FAMILY[id], id);
   const g = squadGame();
   for (const id of ["chainsaw", "pitchfork", "fireball", "bow"]) g.weapons.add(id);
-  for (const w of g.weapons.weapons) {
+  for (const w of g.weapons.weapons.slice(1)) {
     assert.ok(w.mount, `${w.id} mounted`);
     assert.notEqual(g.weapons.ownerOf(w), g.player, `${w.id} owner is a companion`);
   }
   // melee prefers the hound, guns/magic prefer Unit-7
   assert.equal(g.weapons.weapons.find((w) => w.id === "chainsaw").mount, "pet:hound");
-  assert.equal(g.weapons.weapons.find((w) => w.id === "rifle").mount, "unit");
+  assert.equal(g.weapons.weapons.find((w) => w.id === "rifle").mount, "player", "class starter stays in the survivor's hands");
+  assert.equal(g.weapons.weapons.find((w) => w.id === "bow").mount, "unit");
 });
 
-test("projectiles leave from the wielding companion, not the survivor's body", () => {
+test("companion-mounted projectiles leave from the wielding companion", () => {
   const g = squadGame();
+  const bow = g.weapons.add("bow");
+  g.weapons.weapons[0].cool = 99;
   const unit = g.robots.unit;
   g.player.x += 0;
   unit.x = g.player.x - 60;
@@ -86,10 +118,11 @@ test("projectiles leave from the wielding companion, not the survivor's body", (
   e.hp = e.maxHp = 1e6;
   g.enemies.hash.rebuild(g.enemies.pool);
   g.robots.update = () => {}; // pin Unit-7 where we put it
-  g.weapons.weapons[0].cool = 0;
+  bow.cool = 0;
   g.weapons.update(1 / 60);
   const shot = g.weapons.projectiles.find((b) => b.active);
-  assert.ok(shot, "rifle fired");
+  assert.equal(bow.mount, "unit");
+  assert.ok(shot, "bow fired");
   assert.ok(Math.hypot(shot.x - unit.x, shot.y - (unit.y - 6)) < 20, "shot starts at Unit-7");
   assert.ok(Math.hypot(shot.x - g.player.x, shot.y - g.player.y) > 30, "not at the survivor");
 });
@@ -107,19 +140,18 @@ test("melee mounts strike from the pet that carries them", () => {
   }
   assert.ok(e.hp < e.maxHp);
   assert.ok(houndStruck, "the hound swung the chainsaw");
-  assert.ok(!g.weapons.melee.some((a) => a.owner === g.player), "the survivor never swings");
+  assert.ok(!g.weapons.melee.some((a) => a.owner === g.player && a.id === "chainsaw"), "the survivor doesn't swing the hound's chainsaw");
 });
 
-test("Warrior deploys an Iron Tortoise (on loan) wielding the Aegis Shield", () => {
-  const g = squadGame("warrior");
-  assert.ok(g.pets.byId("pet:tortoise"), "tortoise deployed");
-  assert.equal(g.weapons.weapons[0].id, "shield");
-  assert.equal(g.weapons.weapons[0].mount, "pet:tortoise");
+test("an Iron Tortoise in the loadout takes the Aegis Shield when it is unlocked", () => {
+  const g = squadGame("soldier", ["tortoise"], { tortoise: 1 });
+  const w = g.weapons.add("shield");
+  assert.equal(w.mount, "pet:tortoise");
 });
 
 test("Aegis Shield recharges, absorbs a hit with knockback, and blocks/reflects projectiles", () => {
-  const g = squadGame("warrior");
-  const w = g.weapons.weapons[0];
+  const g = squadGame("soldier", ["tortoise"], { tortoise: 1 });
+  const w = g.weapons.add("shield");
   w.level = 3;
   step(g, 60 * 6);
   const S = g.weapons.shield;
@@ -209,19 +241,19 @@ test("Q stance: HUNT sends companions after zombies farther than GUARD allows", 
   assert.ok(far("hunt") > far("guard") + 20);
 });
 
-test("class attack skills are executed by Unit-7, not the survivor", () => {
+test("class skills are the survivor's own kit again (cast from the survivor)", () => {
   const g = squadGame("mage");
-  const unit = g.robots.unit;
-  unit.x = g.player.x - 80;
+  g.robots.unit.x = g.player.x - 80;
   g.skills.activate();
   const nova = g.skills.events.find((e) => e.active && e.kind === "nova");
   assert.ok(nova);
-  assert.equal(nova.x, unit.x);
+  assert.equal(nova.x, g.player.x);
 });
 
 test("new utility potions: Overdrive speeds companions, Capacitor refills shield charges", () => {
   assert.ok(POTIONS.overdrive && POTIONS.recharge);
-  const g = squadGame("warrior");
+  const g = squadGame("soldier", ["tortoise"], { tortoise: 1 });
+  g.weapons.add("shield");
   g.weapons.update(1 / 60);
   g.weapons.shield.charges = 0;
   g.pickups.drop(g.player.x, g.player.y, "potion", 0, { item: "recharge" });

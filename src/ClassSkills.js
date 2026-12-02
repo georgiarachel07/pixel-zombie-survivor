@@ -1,7 +1,7 @@
-import { CLASS_SKILLS } from "./data.js?v=3.0.0";
-import { inThrust } from "./Combat.js?v=3.0.0";
-import { drawHero } from "./Sprites.js?v=3.0.0";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.0.0";
+import { CLASS_SKILLS } from "./data.js?v=3.0.1";
+import { inThrust } from "./Combat.js?v=3.0.1";
+import { drawHero } from "./Sprites.js?v=3.0.1";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.0.1";
 export class ClassSkills {
   constructor(game) {
     this.game = game;
@@ -44,8 +44,6 @@ export class ClassSkills {
       this.definition.cool *
       Math.max(0.35, 1 - (p.passives.cooldown || 0) * 0.08) *
       0.9 ** (this.level - 1);
-    // v3.0: attack skills are tactical commands executed by the Assistant Robot, not the survivor's body.
-    const o = g.robots?.unit || p;
     const damage = (1 + (this.level - 1) * 0.15) * g.weapons.damageValue(1),
       near = g.enemies.hash.nearest(p.x, p.y, 500),
       angle = near ? Math.atan2(near.y - p.y, near.x - p.x) : p.aimAngle || 0,
@@ -59,10 +57,10 @@ export class ClassSkills {
         g.fx.ring(tx, ty, 65, "#e7c478", 1.2);
         break;
       case "warrior":
-        // Whirlwind Strike: Unit-7 spins a shockwave around the squad.
-        g.weapons.area(o.x, o.y, 110, 145 * damage, { knock: 280 });
-        if (o !== p) o.fired = 0.7;
-        this.event("whirlwind", o.x, o.y, 0.7, { radius: 110 });
+        g.weapons.area(p.x, p.y, 110, 145 * damage, { knock: 280 });
+        p.spinTime = 0.7;
+        p.weaponAnimation = { id: "slash", angle, age: 0, duration: 0.7, kind: "greatsword" };
+        this.event("whirlwind", p.x, p.y, 0.7, { radius: 110 });
         break;
       case "archer":
         this.event("arrows", tx, ty, 1.5, { delay: 1, damage: 210 * damage });
@@ -91,12 +89,12 @@ export class ClassSkills {
       }
       case "paladin":
         p.immunity = Math.max(p.immunity, 4);
-        this.event("aegis", o.x, o.y, 4, { damage: 16 * damage });
-        g.fx.emit("holy", o.x, o.y);
+        this.event("aegis", p.x, p.y, 4, { damage: 16 * damage });
+        g.fx.emit("holy", p.x, p.y);
         break;
       case "mage":
-        this.event("nova", o.x, o.y, 1.3, { damage: 220 * damage });
-        g.fx.emit("explosion", o.x, o.y);
+        this.event("nova", p.x, p.y, 1.3, { damage: 220 * damage });
+        g.fx.emit("explosion", p.x, p.y);
         g.fx.shake = 5;
         break;
       case "ninja":
@@ -112,14 +110,20 @@ export class ClassSkills {
       case "arbalist":
         g.weapons.shoot(
           { id: "bolt", level: 5, evolved: true },
-          o.x,
-          o.y,
+          p.x,
+          p.y,
           angle,
           280 * damage,
           0,
           { ballista: true, speed: 900, radius: 10, pierce: 1800, life: 2.5 },
         );
-        if (o !== p) o.fired = 0.45;
+        p.weaponAnimation = {
+          id: "bolt",
+          angle,
+          age: 0,
+          duration: 0.45,
+          kind: "ranged",
+        };
         g.fx.shake = 4;
         break;
     }
@@ -200,9 +204,8 @@ export class ClassSkills {
       if (e.tick <= 0) {
         e.tick = 0.25;
         if (e.kind === "aegis") {
-          const o = this.game.robots?.unit || p;
-          e.x = o.x;
-          e.y = o.y;
+          e.x = p.x;
+          e.y = p.y;
           g.weapons.area(e.x, e.y, 45 + e.age * 23, e.damage, { knock: 25 });
         }
         if (e.kind === "shadow")

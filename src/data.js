@@ -13,11 +13,10 @@ export const HEROES = [
     id: "warrior",
     name: "Warrior",
     color: "#cf8c68",
-    weapon: "shield",
-    companion: "tortoise",
+    weapon: "slash",
     hp: 165,
     speed: 100,
-    desc: "A formidable health pool. Deploys with an Iron Tortoise projecting the Aegis Shield.",
+    desc: "Heavy Greatsword sweeps and a formidable health pool.",
   },
   {
     id: "archer",
@@ -102,6 +101,20 @@ export const WEAPONS = {
     color: "#ffdf90",
     passive: "cooldown",
     evolved: "Last Transmission",
+  },
+  slash: {
+    name: "Greatsword",
+    desc: "A wide, heavy 150° sweep that cleaves the whole front line with crushing knockback.",
+    cool: 1,
+    damage: 34,
+    radius: 76,
+    color: "#e4d0ba",
+    passive: "armor",
+    evolved: "Reaper’s Harvest",
+    melee: "arc",
+    width: 2.6,
+    duration: 0.42,
+    knock: 160,
   },
   shield: {
     name: "Aegis Shield",
@@ -580,7 +593,7 @@ export const JOURNAL = {
 // Weapon families decide which companion suits a mount (affinity) and how the mount is drawn.
 export const WEAPON_FAMILY = {
   rifle: "gun", bow: "gun", bolt: "gun", shuriken: "gun", knife: "gun", robotGun: "gun",
-  daggers: "melee", sword: "melee", pitchfork: "melee", chainsaw: "melee", robotSword: "melee",
+  slash: "melee", daggers: "melee", sword: "melee", pitchfork: "melee", chainsaw: "melee", robotSword: "melee",
   fireball: "magic", holy: "magic", thunder: "magic", tornado: "magic", necro: "magic", wunder: "magic", robot: "magic",
   shield: "shield",
 };

@@ -14,7 +14,7 @@ test("new class starter weapons and passive options are distinct and available",
     HEROES.map((h) => h.weapon),
     [
       "rifle",
-      "shield",
+      "slash",
       "bow",
       "daggers",
       "fireball",

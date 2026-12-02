@@ -76,7 +76,13 @@ export const BAKE_SPECS = {
     opts: (v) => (POTION_GLASS[v] ? { palette: POTION_GLASS[v] } : {}),
   },
   collect: { mod: collect, fps: 15, scale: 0.42 },
-  "sword-slash": { mod: swordSlash, fps: 20, scale: 0.42 },
+  "sword-slash": {
+    mod: swordSlash,
+    fps: 20,
+    scale: 0.42,
+    // "steel" = the Greatsword's metallic trail
+    opts: (v) => (v === "steel" ? { palette: ["#1c2226", "#3a454c", "#63747e", "#9fb0b8", "#dce9e6", "#f4fbfb", "#ffffff"] } : {}),
+  },
   // Anchored on the flash (not the floor origin) so it can be rotated to any aim angle.
   muzzle: { mod: muzzle, fps: 24, scale: 0.34, maxDuration: 0.14, anchor: [52, 40] },
   "warp-in": { mod: warpIn, fps: 15, scale: 0.42 },
@@ -216,6 +222,7 @@ export const PREWARM_KEYS = [
   "collect",
   "chest-open",
   "sword-slash",
+  "sword-slash:steel",
   "muzzle",
   "warp-in",
   "warp-out",

@@ -1,24 +1,24 @@
-import { Player } from "./Player.js?v=3.0.0";
-import { EnemyManager } from "./EnemyManager.js?v=3.0.0";
-import { WeaponSystem } from "./WeaponSystem.js?v=3.0.0";
-import { PickupManager } from "./PickupManager.js?v=3.0.0";
-import { FXManager } from "./FXManager.js?v=3.0.0";
-import { World } from "./World.js?v=3.0.0";
-import { Save } from "./Save.js?v=3.0.0";
-import { UI } from "./UI.js?v=3.0.0";
-import { AudioManager } from "./Audio.js?v=3.0.0";
-import { Input } from "./Input.js?v=3.0.0";
-import { ClassSkills } from "./ClassSkills.js?v=3.0.0";
-import { BossDirector } from "./BossDirector.js?v=3.0.0";
-import { drawHero, drawSprite } from "./Sprites.js?v=3.0.0";
-import { HEROES, MODES, PORTAL_ROUTE, DIFFICULTY } from "./data.js?v=3.0.0";
-import { AmbientManager } from "./AmbientManager.js?v=3.0.0";
-import { Multiplayer } from "./Multiplayer.js?v=3.0.0";
-import { Weather } from "./Weather.js?v=3.0.0";
-import { PetManager } from "./PetManager.js?v=3.0.0";
-import { RobotManager } from "./RobotManager.js?v=3.0.0";
-import { STANCES } from "./data.js?v=3.0.0";
-import { prewarm, PREWARM_KEYS } from "./FXManager.js?v=3.0.0";
+import { Player } from "./Player.js?v=3.0.1";
+import { EnemyManager } from "./EnemyManager.js?v=3.0.1";
+import { WeaponSystem } from "./WeaponSystem.js?v=3.0.1";
+import { PickupManager } from "./PickupManager.js?v=3.0.1";
+import { FXManager } from "./FXManager.js?v=3.0.1";
+import { World } from "./World.js?v=3.0.1";
+import { Save } from "./Save.js?v=3.0.1";
+import { UI } from "./UI.js?v=3.0.1";
+import { AudioManager } from "./Audio.js?v=3.0.1";
+import { Input } from "./Input.js?v=3.0.1";
+import { ClassSkills } from "./ClassSkills.js?v=3.0.1";
+import { BossDirector } from "./BossDirector.js?v=3.0.1";
+import { drawHero, drawSprite } from "./Sprites.js?v=3.0.1";
+import { HEROES, MODES, PORTAL_ROUTE, DIFFICULTY } from "./data.js?v=3.0.1";
+import { AmbientManager } from "./AmbientManager.js?v=3.0.1";
+import { Multiplayer } from "./Multiplayer.js?v=3.0.1";
+import { Weather } from "./Weather.js?v=3.0.1";
+import { PetManager } from "./PetManager.js?v=3.0.1";
+import { RobotManager } from "./RobotManager.js?v=3.0.1";
+import { STANCES } from "./data.js?v=3.0.1";
+import { prewarm, PREWARM_KEYS } from "./FXManager.js?v=3.0.1";
 
 export class Game {
   constructor() {

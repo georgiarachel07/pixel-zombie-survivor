@@ -1,7 +1,7 @@
-import { WEAPONS, PASSIVES, WEAPON_FAMILY } from "./data.js?v=3.0.0";
-import { inArc, inThrust } from "./Combat.js?v=3.0.0";
-import { drawHeldWeapon, drawRobot, drawChainsaw, drawBuckler } from "./WeaponVisuals.js?v=3.0.0";
-import { SLASH_FACING } from "./FXManager.js?v=3.0.0";
+import { WEAPONS, PASSIVES, WEAPON_FAMILY } from "./data.js?v=3.0.1";
+import { inArc, inThrust } from "./Combat.js?v=3.0.1";
+import { drawHeldWeapon, drawRobot, drawChainsaw, drawBuckler } from "./WeaponVisuals.js?v=3.0.1";
+import { SLASH_FACING } from "./FXManager.js?v=3.0.1";
 const d_shield = (w) => w.id === "shield";
 export class WeaponSystem {
   constructor(game) {
@@ -216,7 +216,7 @@ export class WeaponSystem {
       duration: d.duration || 0.3,
       kind: d.melee || (d.companion === "sword" ? "arc" : "thrust"),
       reach,
-      width: d.width || 0.65,
+      width: Math.min(Math.PI, (d.width || 0.65) * (1 + (w.level - 1) * 0.04) * (w.evolved ? 1.15 : 1)),
       damage,
       bleed: (d.bleed || 0) + (this.game.pets?.traitOf(owner)?.burn || 0),
       knock: (d.knock || 70) * (this.game.pets?.traitOf(owner)?.knock || 1),
@@ -318,6 +318,7 @@ export class WeaponSystem {
       if (w === this.primary) g.skills?.mirrorAttack(w, angle, damage, radius);
       if (d.melee) {
         this.beginMelee(w, angle, damage, radius, o);
+        if (w.id === "slash") g.fx.play?.("sword-slash:steel", o.x, o.y - 6, { follow: o, dy: -6, angle: angle - SLASH_FACING, scale: (radius / 60) * (w.evolved ? 1.2 : 1) });
         g.audio.effect("slash");
       } else if (w.id === "holy") {
         this.area(o.x, o.y, radius, damage, { knock: trait?.knock ? 60 : 0 });
@@ -354,12 +355,14 @@ export class WeaponSystem {
       } else if (w.id === "necro") {
         /* Orbiting souls are resolved below at fixed contact intervals. */
       } else {
+        if (o === p && w === this.primary)
+          p.weaponAnimation = { id: w.id, angle, age: 0, duration: w.id === "bow" ? 0.4 : 0.22, kind: "ranged" };
         let n = w.evolved ? 3 : w.level >= 4 ? 2 : 1;
         for (let i = 0; i < n; i++)
           this.shoot(
             w,
             o.x,
-            o.y - 6,
+            o.y - (o === p ? 0 : 6),
             angle + (i - (n - 1) / 2) * 0.13,
             damage,
             radius,
@@ -784,6 +787,18 @@ export class WeaponSystem {
         ctx.fillStyle = "#e1eee5";
         for (let prong = -8; prong <= 8; prong += 8) ctx.fillRect(reach, prong, 14, 3);
         ctx.fillStyle = "#99aab0"; ctx.fillRect(reach + 10, -10, 3, 20);
+      } else if (a.id === "slash") {
+        // Restored Greatsword: a heavy metallic blade sweeping through the full arc.
+        const sweep = -a.width / 2 + a.width * t;
+        ctx.save();
+        ctx.rotate(sweep);
+        ctx.fillStyle = "#63747e";
+        ctx.fillRect(5, -5, a.reach, 10);
+        ctx.fillStyle = "#dce9e6";
+        ctx.fillRect(12, -3, a.reach - 9, 6);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(18, -2, a.reach - 24, 2);
+        ctx.restore();
       } else if (a.id === "chainsaw" && a.owner === p) {
         // v2.4 pixel chainsaw model; the robot's mounted saw is drawn by drawRobot instead.
         const reach = a.reach * (0.55 + 0.35 * Math.sin(Math.PI * Math.min(0.95, t + 0.15)));
@@ -876,7 +891,8 @@ export class WeaponSystem {
     }
     this.drawShield(ctx, cx, cy, time);
     // v3.0: the survivor holds no weapon; only a solo harness without a squad (tests/tools) shows one.
-    if (!this.game.pets) drawHeldWeapon(ctx, p, p.x - cx, p.y - cy, time, this.primary?.disabled);
+    if (!this.game.pets || this.primary?.mount === "player")
+      drawHeldWeapon(ctx, p, p.x - cx, p.y - cy, time, this.primary?.disabled);
   }
 }
 

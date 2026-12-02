@@ -16,9 +16,10 @@ import {
   PET_SLOT_COST,
   PET_UPGRADE_BASE,
   WEAPON_FAMILY,
-} from "./data.js?v=3.0.0";
-import { voxelFrame, drawVoxel } from "./VoxelModels.js?v=3.0.0";
-import { drawHero, drawEnemySprite } from "./Sprites.js?v=3.0.0";
+} from "./data.js?v=3.0.1";
+import { voxelFrame, drawVoxel } from "./VoxelModels.js?v=3.0.1";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.0.1";
+import { drawHero, drawEnemySprite } from "./Sprites.js?v=3.0.1";
 export const clock = (t) =>
   `${Math.floor(Math.max(0, t) / 60)
     .toString()
@@ -184,7 +185,7 @@ export class UI {
         },
       ).join(
         "",
-      )}</div><div class="hero-info"><div><strong>${hero.name}</strong><p>${hero.desc}</p><p class="class-skill-preview">Starts with <b>${WEAPONS[hero.weapon].name}</b>, mounted on ${hero.companion ? PETS[hero.companion].name : "your squad"}. Squad: Unit-7 + ${g.save.data.pets.loadout.map((id) => PETS[id].name).join(" + ")}${hero.companion && !g.save.data.pets.loadout.includes(hero.companion) ? " + " + PETS[hero.companion].name + " (loan)" : ""}.</p><p class="class-skill-preview"><b>[E] ${CLASS_SKILLS[hero.id].name}</b> · ${CLASS_SKILLS[hero.id].cool}s<br>${CLASS_SKILLS[hero.id].desc}</p></div><small class="muted">${hero.hp} HP<br>${hero.speed} SPEED</small></div><div class="select-row"><label>STAGE<select id="stage">${Object.entries(
+      )}</div><div class="hero-info"><div><strong>${hero.name}</strong><p>${hero.desc}</p><p class="class-skill-preview">Signature weapon: <b>${WEAPONS[hero.weapon].name}</b> (in your hands). Squad: Unit-7 + ${g.save.data.pets.loadout.map((id) => PETS[id].name).join(" + ")}.</p><p class="class-skill-preview"><b>[E] ${CLASS_SKILLS[hero.id].name}</b> · ${CLASS_SKILLS[hero.id].cool}s<br>${CLASS_SKILLS[hero.id].desc}</p></div><small class="muted">${hero.hp} HP<br>${hero.speed} SPEED</small></div><div class="select-row"><label>STAGE<select id="stage">${Object.entries(
         STAGES,
       )
         .map(
@@ -211,7 +212,7 @@ export class UI {
       const portrait = card.querySelector("canvas").getContext("2d");
       portrait.imageSmoothingEnabled = false;
       drawHero(portrait, h, 27, 46, 0, false, 1, 0);
-      if (h.companion) drawVoxel(portrait, voxelFrame(h.companion, "idle", 0, 1), 54, 58);
+      drawHeldWeapon(portrait, { hero: h, aimAngle: -0.25 }, 27, 46, 0);
       card.onclick = () => {
         this.hero = h.id;
         this.select();
@@ -282,7 +283,7 @@ export class UI {
               : `<button data-adopt="${id}" ${g.save.data.gold < d.cost ? "disabled" : ""}>Adopt · ${d.cost} gold</button>`
           }</div></div>`;
         })
-        .join("")}</div><p class="muted">Unit-7, your Assistant Robot, always deploys. The Warrior also brings an Iron Tortoise on loan.</p></div>`,
+        .join("")}</div><p class="muted">Unit-7, your Assistant Robot, always deploys.</p></div>`,
     );
     const canvases = [...this.overlay.querySelectorAll("canvas[data-pet]")];
     for (const c of canvases) c.getContext("2d").imageSmoothingEnabled = false;
@@ -341,7 +342,7 @@ export class UI {
         .map((s) => s.name + ": " + s.desc)
         .join(
           "<br>",
-        )}</p><p><b>Squad &amp; companions</b><br>Your survivor never attacks directly. Unit-7 (your Assistant Robot) and the pets you deploy from the Pet Kennel carry and fire every weapon you unlock. Pick who wields each new weapon at level-up; matching a pet's trait adds a bonus. <b>Q</b> switches stance: GUARD keeps the squad close, HUNT sends them after nearby zombies. Class skills (E) are commands carried out by Unit-7. The Aegis Shield (Warrior's starter) orbits plates that block shots and spends charges to absorb hits.</p><p><b>Loot &amp; gear</b><br>Zombies drop potions (Health Tonic, Grand Elixir, Haste, Iron Skin, Lodestone, Berserker) and Tier 1–3 armor and helmets. Higher tiers grow more common as the night goes on; tanks drop more. Better gear equips automatically, and duplicates are salvaged for gold. Bosses always leave a reward chest (Tier 2–3 gear, rare potions, a key and gold) plus a burst of XP. Equipment and active potions show under your HP bar.</p><p><b>Portals</b><br>Holding a key forms a portal beside you. It glows <b>[F]</b> when you're in range, and an edge arrow points to the nearest portal off-screen. Spending a key opens the rift. Transit follows the route Forest → Dungeon → Graveyard → Volcano → Base → Ruined City.</p><p><b>Bosses &amp; weather</b><br>Every boss attack is telegraphed on the ground (red, or green for toxic): leave the zone or dash through shockwave rings. Rain and storms come and go on outdoor stages and are purely visual; turn weather off in Settings.</p><p><b>Critters</b><br>Bats, birds and butterflies are scenery. Flying skulls and eyeballs flash before they swoop: dodge or dash through them to pop them for XP.</p><p>Carry up to six weapons. Weapons and passives reach level 5. Collect a boss chest with a max-level weapon and its matching passive to evolve it.</p><p><b>Evolution recipes</b><br>${Object.values(
+        )}</p><p><b>Squad &amp; companions</b><br>You wield your class's signature weapon yourself. Unit-7 (your Assistant Robot) and the pets you deploy from the Pet Kennel can carry any weapon you unlock: at level-up, choose yourself or a companion, and matching a pet's trait adds a bonus. <b>Q</b> switches stance: GUARD keeps the squad close, HUNT sends them after nearby zombies. The Aegis Shield orbits plates that block shots and spends charges to absorb hits.</p><p><b>Loot &amp; gear</b><br>Zombies drop potions (Health Tonic, Grand Elixir, Haste, Iron Skin, Lodestone, Berserker) and Tier 1–3 armor and helmets. Higher tiers grow more common as the night goes on; tanks drop more. Better gear equips automatically, and duplicates are salvaged for gold. Bosses always leave a reward chest (Tier 2–3 gear, rare potions, a key and gold) plus a burst of XP. Equipment and active potions show under your HP bar.</p><p><b>Portals</b><br>Holding a key forms a portal beside you. It glows <b>[F]</b> when you're in range, and an edge arrow points to the nearest portal off-screen. Spending a key opens the rift. Transit follows the route Forest → Dungeon → Graveyard → Volcano → Base → Ruined City.</p><p><b>Bosses &amp; weather</b><br>Every boss attack is telegraphed on the ground (red, or green for toxic): leave the zone or dash through shockwave rings. Rain and storms come and go on outdoor stages and are purely visual; turn weather off in Settings.</p><p><b>Critters</b><br>Bats, birds and butterflies are scenery. Flying skulls and eyeballs flash before they swoop: dodge or dash through them to pop them for XP.</p><p>Carry up to six weapons. Weapons and passives reach level 5. Collect a boss chest with a max-level weapon and its matching passive to evolve it.</p><p><b>Evolution recipes</b><br>${Object.values(
         WEAPONS,
       )
         .filter((w) => w.name !== "Wunderwaffe")
@@ -445,15 +446,16 @@ export class UI {
   /** v3.0: choose which companion wields a newly unlocked weapon (best match pre-selected). */
   assign(w, done) {
     const g = this.game,
-      squad = g.pets.all(),
+      you = { id: "player", kind: "player", name: "You (Survivor)", affinity: [] },
+      squad = [you, ...g.pets.all()],
       fam = WEAPON_FAMILY[w.id],
       best = g.pets.bestFor(w.id, w);
     this.show(
-      `<div class="panel assign"><span class="tiny">EQUIP THE SQUAD · ${fam.toUpperCase()} MOUNT</span><h2>Who wields the ${WEAPONS[w.id].name}?</h2><p>Your survivor never attacks directly. Mount it on a companion; matching traits add a bonus.</p><div class="assign-grid">${squad
+      `<div class="panel assign"><span class="tiny">EQUIP THE SQUAD · ${fam.toUpperCase()} WEAPON</span><h2>Who wields the ${WEAPONS[w.id].name}?</h2><p>Wield it yourself, or mount it on a companion. Matching a companion's trait adds a bonus.</p><div class="assign-grid">${squad
         .map((c) => {
-          const mounts = g.weapons.mountsOf(c).filter((m) => m !== w).map((m) => WEAPONS[m.id].name),
+          const mounts = (c.kind === "player" ? g.weapons.weapons.filter((m) => m.mount === "player") : g.weapons.mountsOf(c)).filter((m) => m !== w).map((m) => WEAPONS[m.id].name),
             match = c.affinity?.includes(fam),
-            trait = c.kind === "pet" ? PETS[c.petId].traitDesc : "Assistant robot: steady aim, never strays.";
+            trait = c.kind === "pet" ? PETS[c.petId].traitDesc : c.kind === "player" ? "Wield it in your own hands, fired from your position." : "Assistant robot: steady aim, never strays.";
           return `<button class="assign-card ${c === best ? "best" : ""}" data-id="${c.id}"><canvas width="64" height="54" aria-hidden="true"></canvas>${c === best ? '<span class="tiny">RECOMMENDED</span>' : ""}<b>${c.name}${c.kind === "pet" ? " · LV" + c.level : ""}</b><small>${match ? "✓ AFFINITY · " : ""}${trait}</small><small class="muted">${mounts.length ? "Carries: " + mounts.join(", ") : "No mounts yet"}</small></button>`;
         })
         .join("")}</div></div>`,
@@ -462,12 +464,13 @@ export class UI {
       const c = squad.find((x) => x.id === cv.parentElement.dataset.id),
         ctx = cv.getContext("2d");
       ctx.imageSmoothingEnabled = false;
-      drawVoxel(ctx, voxelFrame(c.model, "idle", 0, 2), 32, 50);
+      if (c.kind === "player") drawHero(ctx, g.player.hero, 32, 48, 0, false, 1, 0);
+      else drawVoxel(ctx, voxelFrame(c.model, "idle", 0, 2), 32, 50);
     }
     for (const b of this.overlay.querySelectorAll(".assign-card"))
       b.onclick = () => {
         g.pets.assign(w, b.dataset.id);
-        g.toast(`${WEAPONS[w.id].name.toUpperCase()} → ${g.pets.byId(b.dataset.id).name.toUpperCase()}`, 2);
+        g.toast(`${WEAPONS[w.id].name.toUpperCase()} → ${b.dataset.id === "player" ? "YOU" : g.pets.byId(b.dataset.id).name.toUpperCase()}`, 2);
         done();
       };
   }
@@ -571,6 +574,7 @@ export class UI {
       this.lastLoadout = key;
       const holder = (w) => {
         if (w.mount === "self") return "BOT";
+        if (w.mount === "player") return "YOU";
         const c = g.pets?.ownerOf(w);
         return c ? c.name.split(" ").pop().toUpperCase() : "";
       };
