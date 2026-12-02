@@ -1,4 +1,4 @@
-import { GEAR, POTIONS } from "./data.js?v=3.0.1";
+import { GEAR, POTIONS } from "./data.js?v=3.1.0";
 export class Player {
   constructor(hero, meta) {
     this.hero = hero;
@@ -66,7 +66,7 @@ export class Player {
     if (!def) return 0;
     if (def.heal || def.healPct) {
       const before = this.hp;
-      this.hp = Math.min(this.maxHp, this.hp + (def.heal || this.maxHp * def.healPct));
+      this.hp = Math.min(this.maxHp, this.hp + (def.heal || this.maxHp * def.healPct) * (this.healBonus || 1));
       return this.hp - before;
     }
     this.buffs[id] = Math.max(this.buffs[id] || 0, def.time);
@@ -104,6 +104,11 @@ export class Player {
     return 2 + (this.passives.crit || 0) * 0.2;
   }
   update(dt, input, world) {
+    if (this.downed) {
+      this.moving = false;
+      input.dash = false;
+      return;
+    }
     this.immunity = Math.max(0, this.immunity - dt);
     this.fireBuff = Math.max(0, this.fireBuff - dt);
     this.spinTime = Math.max(0, this.spinTime - dt);
@@ -158,6 +163,12 @@ export class Player {
   }
   hurt(amount, game) {
     if (this.invulnerable > 0 || this.immunity > 0) return;
+    if (this.downed) {
+      // hits while downed shorten the bleed-out instead of dealing damage
+      this.downTime -= 1.5;
+      this.invulnerable = 0.65;
+      return;
+    }
     // v3.0 Aegis Shield: a stored charge absorbs the hit outright.
     if (game.weapons?.absorbHit?.()) {
       this.invulnerable = 0.35;
@@ -178,7 +189,16 @@ export class Player {
     game.fx.flash = 0.14;
     game.fx.shake = 4;
     game.audio.effect("hurt");
-    if (this.hp <= 0) game.end(false);
+    if (this.hp <= 0) {
+      // v3.1: with a squad bot still standing you go down instead of dying, and can be revived.
+      if (game.bots?.canRevivePlayer?.() && !this.downed) {
+        this.downed = true;
+        this.downTime = 25;
+        this.revive = 0;
+        this.hp = 0;
+        game.toast?.("YOU'RE DOWN · HOLD ON, YOUR SQUAD IS COMING", 3);
+      } else game.end(false);
+    }
   }
   addXP(value) {
     this.xp += value;

@@ -1,7 +1,7 @@
-import { WEAPONS, PASSIVES, WEAPON_FAMILY } from "./data.js?v=3.0.1";
-import { inArc, inThrust } from "./Combat.js?v=3.0.1";
-import { drawHeldWeapon, drawRobot, drawChainsaw, drawBuckler } from "./WeaponVisuals.js?v=3.0.1";
-import { SLASH_FACING } from "./FXManager.js?v=3.0.1";
+import { WEAPONS, PASSIVES, WEAPON_FAMILY } from "./data.js?v=3.1.0";
+import { inArc, inThrust } from "./Combat.js?v=3.1.0";
+import { drawHeldWeapon, drawRobot, drawChainsaw, drawBuckler } from "./WeaponVisuals.js?v=3.1.0";
+import { SLASH_FACING } from "./FXManager.js?v=3.1.0";
 const d_shield = (w) => w.id === "shield";
 export class WeaponSystem {
   constructor(game) {
@@ -224,7 +224,7 @@ export class WeaponSystem {
       hitCount: 0,
       id: w.id,
     });
-    if (owner === this.game.player && w === this.primary)
+    if ((owner === this.game.player && w === this.primary) || owner.isBot)
       owner.weaponAnimation = {
         id: w.id,
         angle,
@@ -287,89 +287,7 @@ export class WeaponSystem {
       w.cool -= dt;
       if (w.cool > 0) continue;
       if (d_shield(w)) continue; // the Aegis Shield is passive: handled by updateShield
-      // v3.0: every weapon fires from the companion that wields it, never from the survivor's body.
-      const o = this.ownerOf(w),
-        trait = o === p ? null : g.pets?.traitOf(o),
-        fam = WEAPON_FAMILY[w.id];
-      const d = WEAPONS[w.id],
-        target = w.id === "thunder" ? this.target(true, o) : this.target(false, o);
-      if (!target && w.id !== "holy" && w.id !== "necro") continue;
-      if (
-        d.melee &&
-        target &&
-        Math.hypot(target.x - o.x, target.y - o.y) > d.radius * 1.5
-      )
-        continue;
-      w.cool =
-        (d.cool *
-          (p.hero.rate || 1) *
-          Math.max(0.35, 1 - (this.passives.cooldown || 0) * 0.08) *
-          (fam === "melee" && trait?.cooldown ? trait.cooldown : 1)) /
-        (1 + (w.level - 1) * 0.09) /
-        (p.fireBuff > 0 ? 1.8 : 1) /
-        (p.buff?.("overdrive") ? 1.5 : 1);
-      if (o !== p) o.fired = 0.18;
-      let damage = this.damageValue(d.damage, w.level, w.evolved, o === p ? null : o),
-        radius =
-          (d.radius || 0) * (1 + (w.level - 1) * 0.1) * (w.evolved ? 1.4 : 1) * (fam === "magic" && trait?.area ? trait.area : 1),
-        angle = target
-          ? Math.atan2(target.y - o.y, target.x - o.x)
-          : p.aimAngle;
-      if (w === this.primary) g.skills?.mirrorAttack(w, angle, damage, radius);
-      if (d.melee) {
-        this.beginMelee(w, angle, damage, radius, o);
-        if (w.id === "slash") g.fx.play?.("sword-slash:steel", o.x, o.y - 6, { follow: o, dy: -6, angle: angle - SLASH_FACING, scale: (radius / 60) * (w.evolved ? 1.2 : 1) });
-        g.audio.effect("slash");
-      } else if (w.id === "holy") {
-        this.area(o.x, o.y, radius, damage, { knock: trait?.knock ? 60 : 0 });
-        g.fx.ring(o.x, o.y, radius, d.color, 0.5);
-        if (Math.random() < 0.12) g.fx.emit("holy", o.x, o.y);
-      } else if (w.id === "thunder" || w.id === "wunder") {
-        this.area(target.x, target.y, radius, damage);
-        g.fx.emit("lightning", target.x, target.y);
-        g.fx.bolt(target.x, target.y);
-        if (w.evolved || w.id === "wunder") {
-          let n = 0;
-          g.enemies.hash.query(target.x, target.y, 180, (e) => {
-            if (++n < 9) g.enemies.hit(e, damage * 0.6);
-          });
-        }
-        g.audio.effect("lightning");
-      } else if (w.id === "robot") {
-        let n = 1 + Math.floor(w.level / 2) + (w.evolved ? 1 : 0);
-        for (let i = 0; i < n; i++) {
-          let a = g.time * 2 + (i * Math.PI * 2) / n,
-            x = o.x + Math.cos(a) * 34,
-            y = o.y + Math.sin(a) * 34,
-            t = g.enemies.hash.nearest(x, y, 500);
-          if (t) {
-            g.enemies.hit(t, damage);
-            this.laser(x, y, t.x, t.y);
-          }
-        }
-        g.audio.effect("shot");
-      } else if (d.companion === "sword") {
-        this.robotSwing(w, damage, 46 * (1 + (w.level - 1) * 0.1) * (w.evolved ? 1.3 : 1));
-      } else if (d.companion === "gun") {
-        this.robotFire(w, damage);
-      } else if (w.id === "necro") {
-        /* Orbiting souls are resolved below at fixed contact intervals. */
-      } else {
-        if (o === p && w === this.primary)
-          p.weaponAnimation = { id: w.id, angle, age: 0, duration: w.id === "bow" ? 0.4 : 0.22, kind: "ranged" };
-        let n = w.evolved ? 3 : w.level >= 4 ? 2 : 1;
-        for (let i = 0; i < n; i++)
-          this.shoot(
-            w,
-            o.x,
-            o.y - (o === p ? 0 : 6),
-            angle + (i - (n - 1) / 2) * 0.13,
-            damage,
-            radius,
-            { pierce: trait?.pierce ? WEAPONS[w.id].pierce + (w.evolved ? 4 : 0) + trait.pierce : 0, burn: trait?.burn || 0 },
-          );
-        g.audio.effect(w.id === "fireball" ? "fire" : "shot");
-      }
+      this.fire(w);
     }
     this.updateMelee(dt);
     const orb = this.weapons.find((w) => w.id === "necro" && !w.disabled);
@@ -626,6 +544,100 @@ export class WeaponSystem {
       left: 1 + Math.floor(w.level / 2) + (w.evolved ? 2 : 0),
       gap: 0,
     };
+  }
+  /**
+   * Fire one ready weapon from its wielder (survivor, companion, or a squad bot passing itself as
+   * `owner`). Returns false when it could not fire (no target / out of melee range).
+   */
+  fire(w, owner = null, opts = {}) {
+    const g = this.game,
+      p = g.player;
+    // Fires from the weapon's wielder: the survivor, a companion, or a squad bot.
+    const o = owner || this.ownerOf(w),
+      trait = o === p ? null : g.pets?.traitOf(o),
+      fam = WEAPON_FAMILY[w.id];
+    if (o === p && p.downed) return false;
+    const d = WEAPONS[w.id],
+      target = opts.target?.active ? opts.target : w.id === "thunder" ? this.target(true, o) : this.target(false, o);
+    if (!target && w.id !== "holy" && w.id !== "necro") return false;
+    if (
+      d.melee &&
+      target &&
+      Math.hypot(target.x - o.x, target.y - o.y) > d.radius * 1.5
+    )
+      return false;
+    w.cool =
+      (d.cool *
+        ((o.isBot ? o.hero.rate : p.hero.rate) || 1) *
+        Math.max(0.35, 1 - (o.isBot ? 0 : this.passives.cooldown || 0) * 0.08) *
+        (fam === "melee" && trait?.cooldown ? trait.cooldown : 1)) /
+      (1 + (w.level - 1) * 0.09) /
+      (p.fireBuff > 0 ? 1.8 : 1) /
+      (p.buff?.("overdrive") && o !== p ? 1.5 : 1) *
+      (o !== p && !o.isBot ? 1 - (g.facilities?.workshop || 0) * 0.05 : 1);
+    if (o !== p) o.fired = 0.18;
+    let damage = this.damageValue(d.damage, w.level, w.evolved, o === p ? null : o),
+      radius =
+        (d.radius || 0) * (1 + (w.level - 1) * 0.1) * (w.evolved ? 1.4 : 1) * (fam === "magic" && trait?.area ? trait.area : 1),
+      angle = target
+        ? Math.atan2(target.y - o.y, target.x - o.x)
+        : p.aimAngle;
+    if (w === this.primary) g.skills?.mirrorAttack(w, angle, damage, radius);
+    if (d.melee) {
+      this.beginMelee(w, angle, damage, radius, o);
+      if (w.id === "slash") g.fx.play?.("sword-slash:steel", o.x, o.y - 6, { follow: o, dy: -6, angle: angle - SLASH_FACING, scale: (radius / 60) * (w.evolved ? 1.2 : 1) });
+      g.audio.effect("slash");
+    } else if (w.id === "holy") {
+      this.area(o.x, o.y, radius, damage, { knock: trait?.knock ? 60 : 0 });
+      g.fx.ring(o.x, o.y, radius, d.color, 0.5);
+      if (Math.random() < 0.12) g.fx.emit("holy", o.x, o.y);
+    } else if (w.id === "thunder" || w.id === "wunder") {
+      this.area(target.x, target.y, radius, damage);
+      g.fx.emit("lightning", target.x, target.y);
+      g.fx.bolt(target.x, target.y);
+      if (w.evolved || w.id === "wunder") {
+        let n = 0;
+        g.enemies.hash.query(target.x, target.y, 180, (e) => {
+          if (++n < 9) g.enemies.hit(e, damage * 0.6);
+        });
+      }
+      g.audio.effect("lightning");
+    } else if (w.id === "robot") {
+      let n = 1 + Math.floor(w.level / 2) + (w.evolved ? 1 : 0);
+      for (let i = 0; i < n; i++) {
+        let a = g.time * 2 + (i * Math.PI * 2) / n,
+          x = o.x + Math.cos(a) * 34,
+          y = o.y + Math.sin(a) * 34,
+          t = g.enemies.hash.nearest(x, y, 500);
+        if (t) {
+          g.enemies.hit(t, damage);
+          this.laser(x, y, t.x, t.y);
+        }
+      }
+      g.audio.effect("shot");
+    } else if (d.companion === "sword") {
+      this.robotSwing(w, damage, 46 * (1 + (w.level - 1) * 0.1) * (w.evolved ? 1.3 : 1));
+    } else if (d.companion === "gun") {
+      this.robotFire(w, damage);
+    } else if (w.id === "necro") {
+      /* Orbiting souls are resolved below at fixed contact intervals. */
+    } else {
+      if (o === p && w === this.primary)
+        p.weaponAnimation = { id: w.id, angle, age: 0, duration: w.id === "bow" ? 0.4 : 0.22, kind: "ranged" };
+      let n = w.evolved ? 3 : w.level >= 4 ? 2 : 1;
+      for (let i = 0; i < n; i++)
+        this.shoot(
+          w,
+          o.x,
+          o.y - (o === p ? 0 : 6),
+          angle + (i - (n - 1) / 2) * 0.13,
+          damage,
+          radius,
+          { pierce: trait?.pierce ? WEAPONS[w.id].pierce + (w.evolved ? 4 : 0) + trait.pierce : 0, burn: trait?.burn || 0 },
+        );
+      g.audio.effect(w.id === "fireball" ? "fire" : "shot");
+    }
+    return true;
   }
   /** v3.0 Aegis Shield: charges recharge over time; plates orbit the survivor. */
   updateShield(dt) {

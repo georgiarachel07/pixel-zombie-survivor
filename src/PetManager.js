@@ -1,6 +1,6 @@
-import { voxelFrame, drawVoxel, mountPoint } from "./VoxelModels.js?v=3.0.1";
-import { drawMounts } from "./WeaponVisuals.js?v=3.0.1";
-import { PETS, STANCES, WEAPON_FAMILY, HEROES } from "./data.js?v=3.0.1";
+import { voxelFrame, drawVoxel, mountPoint } from "./VoxelModels.js?v=3.1.0";
+import { drawMounts } from "./WeaponVisuals.js?v=3.1.0";
+import { PETS, STANCES, WEAPON_FAMILY, HEROES } from "./data.js?v=3.1.0";
 // v3.0 combat pets (bought in the Kennel) and the squad registry. Every weapon instance carries
 // `w.mount` = the id of the companion that wields it; WeaponSystem fires from that companion.
 const SLOTS = [
@@ -12,6 +12,7 @@ const SLOTS = [
 export class PetManager {
   constructor(game, loadout = null) {
     this.game = game;
+    this.fires = Array.from({ length: 24 }, () => ({ life: 0 }));
     const save = game.save?.data?.pets,
       hero = game.player.hero,
       ids = [...(loadout || save?.loadout || ["hound"])];
@@ -44,6 +45,9 @@ export class PetManager {
       fired: 0,
       slot: SLOTS[i],
       blink: 0,
+      ability: 2 + i,
+      alertCool: 5,
+      medkitCool: 0,
     };
   }
   /** Robots + pets, in mount-priority order. */
@@ -94,6 +98,10 @@ export class PetManager {
         return { burn: 6 + 3 * lv };
       case "area":
         return { area: 1.2 + 0.05 * lv, knock: 1.4, magnet: 30 };
+      case "guard":
+        return { cooldown: 0.92 - 0.02 * lv };
+      case "pyro":
+        return { burn: 4 + 2 * lv };
     }
     return null;
   }
@@ -103,6 +111,7 @@ export class PetManager {
       stance = STANCES[g.stance] || STANCES.guard,
       weapons = g.weapons?.weapons || [];
     p.petMagnet = this.list.reduce((n, c) => n + (this.traitOf(c)?.magnet || 0), 0);
+    this.updateFires(dt);
     for (const c of this.list) {
       c.fired = Math.max(0, c.fired - dt);
       c.anim += dt;
@@ -141,12 +150,173 @@ export class PetManager {
         c.y = hy;
         c.blink = 0.3;
       }
+      this.ability(c, dt);
       c.pose = c.fired > 0 ? "attack" : moving ? "run" : "idle";
       c.frame = (c.anim * (c.pose === "run" ? 10 : 4)) | 0;
     }
   }
+  /** v3.1 signature behaviours for the utility pets. */
+  ability(c, dt) {
+    const g = this.game,
+      p = g.player,
+      lv = c.level;
+    c.ability -= dt;
+    c.alertCool -= dt;
+    c.medkitCool -= dt;
+    if (c.trait === "guard") {
+      // tackle the nearest fast zombie (runners/crawlers first)
+      if (c.ability <= 0) {
+        let best = null,
+          bd = 150;
+        g.enemies?.hash?.query?.(c.x, c.y, 150, (e) => {
+          const fast = e.type === "runner" || e.type === "crawler" ? 0 : 60,
+            d = Math.hypot(e.x - c.x, e.y - c.y) + fast;
+          if (d < bd) {
+            bd = d;
+            best = e;
+          }
+        });
+        if (best) {
+          c.ability = 2.6 - lv * 0.15;
+          c.x = best.x - Math.cos(c.aim) * 10;
+          c.y = best.y - Math.sin(c.aim) * 10;
+          best.stun = Math.max(best.stun || 0, 0.8 + lv * 0.1);
+          g.enemies.hit(best, 16 + lv * 6, { knock: 120, angle: c.aim });
+          g.fx?.play?.("hit-spark", best.x, best.y, { angle: c.aim, scale: 0.6 });
+          c.fired = 0.25;
+        } else c.ability = 0.5;
+      }
+      // bark alerts: boss or stranded survivor nearby
+      if (c.alertCool <= 0) {
+        const boss = g.enemies?.pool?.find?.((e) => e.active && (e.boss || e.half) && Math.hypot(e.x - p.x, e.y - p.y) < 520),
+          civ = g.rescue?.trapped,
+          near = civ && Math.hypot(civ.x - p.x, civ.y - p.y) < 560;
+        if (boss || near) {
+          c.alertCool = 20;
+          g.toast?.(`WOOF! ${c.name.toUpperCase()} SENSES ${boss ? "A BOSS" : "A SURVIVOR"} NEARBY`, 2.2);
+          g.fx?.ring?.(c.x, c.y, 40, boss ? "#ff8a5a" : "#ffd166", 0.6);
+          g.audio?.effect?.("boss");
+        }
+      }
+    } else if (c.trait === "scavenge") {
+      if (c.ability <= 0) {
+        c.ability = Math.max(0.5, 1.3 - lv * 0.12);
+        let far = null,
+          fd = 0;
+        for (const q of g.pickups?.pool || []) {
+          if (!q.active || q.magnetized || !["xp", "gold", "potion", "heal", "key"].includes(q.type)) continue;
+          const d = Math.hypot(q.x - p.x, q.y - p.y);
+          if (d < 420 && d > fd) {
+            fd = d;
+            far = q;
+          }
+        }
+        if (far) {
+          far.magnetized = true;
+          g.weapons?.laser?.(c.x, c.y - 12, far.x, far.y, "#ffe08a");
+        }
+      }
+      if (c.alertCool <= 0) {
+        // blinding flash: stun zombies close to the drone
+        let hit = 0;
+        g.enemies?.hash?.query?.(c.x, c.y, 50, (e) => {
+          if (!e.boss && Math.hypot(e.x - c.x, e.y - c.y) < 50) {
+            e.stun = Math.max(e.stun || 0, 1 + lv * 0.15);
+            hit++;
+          }
+        });
+        if (hit) {
+          c.alertCool = Math.max(3, 6 - lv * 0.5);
+          g.fx?.ring?.(c.x, c.y, 50, "#fff8d8", 0.35);
+          c.fired = 0.2;
+        } else c.alertCool = 0.6;
+      }
+    } else if (c.trait === "medic") {
+      if (c.ability <= 0) {
+        c.ability = Math.max(5, 9 - lv * 0.6);
+        const heal = 3 + lv;
+        let healed = false;
+        if (Math.hypot(p.x - c.x, p.y - c.y) < 80 && p.hp < p.maxHp && !p.downed) {
+          p.hp = Math.min(p.maxHp, p.hp + heal);
+          healed = true;
+        }
+        for (const b of g.bots?.list || [])
+          if (!b.dead && !b.downed && Math.hypot(b.x - c.x, b.y - c.y) < 80 && b.hp < b.maxHp) {
+            b.hp = Math.min(b.maxHp, b.hp + heal);
+            healed = true;
+          }
+        if (healed) {
+          g.fx?.ring?.(c.x, c.y, 70, "#7cf08a", 0.6);
+          g.fx?.text?.(p.x, p.y, `+${heal}`, "#a6db97");
+          c.fired = 0.3;
+        }
+      }
+      if (p.hp < p.maxHp * 0.35 && c.medkitCool <= 0 && !p.downed) {
+        c.medkitCool = Math.max(25, 45 - lv * 4);
+        g.pickups?.drop?.(c.x, c.y + 4, "heal", 15 + lv * 5);
+        g.toast?.(`${c.name.toUpperCase()} DROPPED A MEDKIT`, 2);
+      }
+    } else if (c.trait === "pyro") {
+      if (c.ability <= 0) {
+        const t = g.enemies?.hash?.nearest?.(c.x, c.y, 170);
+        if (t) {
+          c.ability = Math.max(2.2, 4 - lv * 0.3);
+          const a = Math.atan2(t.y - c.y, t.x - c.x),
+            len = 110;
+          for (let k = 0; k <= 6; k++) {
+            const f = this.fires.find((x) => x.life <= 0);
+            if (f) Object.assign(f, { x: c.x + Math.cos(a) * len * (k / 6), y: c.y + Math.sin(a) * len * (k / 6), life: 2.5, max: 2.5, tick: 0 });
+          }
+          c.x += Math.cos(a) * len;
+          c.y += Math.sin(a) * len;
+          c.fired = 0.35;
+          c.facing = Math.cos(a) < 0 ? -1 : 1;
+          g.fx?.burst?.(c.x, c.y, "#ff8a3a", 10);
+        } else c.ability = 0.6;
+      }
+    }
+  }
+  /** Bark immediately when a distress call goes out (Tactical Hound). */
+  onDistress() {
+    for (const c of this.list) if (c.trait === "guard") c.alertCool = 0;
+  }
+  updateFires(dt) {
+    const g = this.game,
+      lv = this.list.find((c) => c.trait === "pyro")?.level || 1;
+    for (const f of this.fires) {
+      if (f.life <= 0) continue;
+      f.life -= dt;
+      f.tick -= dt;
+      if (f.tick <= 0) {
+        f.tick = 0.3;
+        g.enemies?.hash?.query?.(f.x, f.y, 18, (e) => {
+          if (Math.hypot(e.x - f.x, e.y - f.y) < 14 + e.radius) g.enemies.hit(e, 3 + lv, { bleed: 6 + lv * 2 });
+        });
+      }
+    }
+  }
+  drawFires(ctx, cx, cy, time) {
+    for (const f of this.fires) {
+      if (f.life <= 0) continue;
+      const x = Math.round(f.x - cx),
+        y = Math.round(f.y - cy),
+        k = f.life / f.max,
+        h = ((time * 14 + f.x) | 0) % 3;
+      ctx.globalAlpha = Math.min(1, k * 2);
+      ctx.fillStyle = "#7a2410";
+      ctx.fillRect(x - 5, y - 1, 10, 2);
+      ctx.fillStyle = "#ff6a2a";
+      ctx.fillRect(x - 3, y - 4 - h, 3, 4 + h);
+      ctx.fillRect(x + 1, y - 3 - ((h + 1) % 3), 3, 3 + ((h + 1) % 3));
+      ctx.fillStyle = "#ffd27a";
+      ctx.fillRect(x - 2, y - 2 - h, 1, 2);
+      ctx.fillRect(x + 2, y - 2, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+  }
   draw(ctx, cx, cy, time) {
     const g = this.game;
+    this.drawFires(ctx, cx, cy, time);
     for (const c of this.list) {
       const x = c.x - cx,
         y = c.y - cy,

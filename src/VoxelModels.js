@@ -235,7 +235,80 @@ function golem(pose, f) {
   V.set(6, 1, 8, "#4a6b3c");
   return { voxels: V.list(), mount: [9, 2, 9] };
 }
-export const MODELS = { unit, hound, cat, tortoise, crow, golem };
+function guarddog(pose, f) {
+  const V = new Voxels(),
+    coat = "#3a3634",
+    tan = "#9a7a52",
+    vest = "#3f5a3a",
+    lunge = pose === "attack" ? 2 : 0,
+    step = pose === "run" ? f % 4 : 0;
+  [[2, 1], [2, 3], [8, 1], [8, 3]].forEach(([x, y], i) => leg(V, x + lunge + (pose === "run" ? ((i + step) % 2 ? 1 : -1) : 0), y, 0, 3, tan));
+  V.box(1 + lunge, 1, 3, 8, 3, 3, coat);
+  V.box(3 + lunge, 1, 4, 5, 3, 3, vest);
+  V.set(5 + lunge, 3, 5, "#d8d0a0");
+  V.box(8 + lunge, 1, 4, 4, 3, 3, coat);
+  V.box(12 + lunge, 2, 4, 2, 2, 2, tan);
+  V.set(13 + lunge, 3, 5, "#1a120e");
+  V.set(10 + lunge, 3, 6, "#ffd27a");
+  V.box(9 + lunge, 1, 7, 1, 1, 2, coat);
+  V.box(9 + lunge, 3, 7, 1, 1, 2, coat);
+  V.box(0 + lunge, 2, 5, 1, 1, 2, coat);
+  return { voxels: V.list(), mount: [5.5 + lunge, 2, 8] };
+}
+function scavenger(pose, f) {
+  const V = new Voxels(),
+    shell = "#5d6670",
+    z = 9;
+  V.box(2, 1, z, 5, 3, 2, shell);
+  V.box(2, 1, z + 2, 5, 3, 1, "#8a949c");
+  V.box(6, 1, z + 1, 3, 3, 2, shell);
+  V.box(9, 2, z + 1, 2, 1, 1, "#d8a03a");
+  V.set(7, 3, z + 2, pose === "attack" ? "#ffffff" : "#ff5a4a");
+  for (const [x, y] of [[1, 0], [6, 0], [1, 4], [6, 4]]) {
+    V.set(x, y, z + 2, "#2c3a44");
+    V.set(x + (f % 2 ? 1 : -1), y, z + 3, "#c6d3dc");
+  }
+  V.box(3, 2, z - 1, 3, 1, 1, "#3a4048");
+  if (pose === "attack") V.box(4, 2, z - 2, 1, 1, 1, "#ffe08a");
+  return { voxels: V.list(), mount: [4, 2, z - 2] };
+}
+function fairy(pose, f) {
+  const V = new Voxels(),
+    z = 10 + (f % 2);
+  V.box(2, 1, z, 3, 2, 3, "#f2f4f6");
+  V.box(3, 2, z + 1, 1, 1, 1, "#e0455a");
+  V.set(2, 2, z + 1, "#e0455a");
+  V.set(4, 2, z + 1, "#e0455a");
+  V.box(2, 1, z + 3, 3, 2, 2, "#e8eaee");
+  V.set(3, 2, z + 4, "#8de6ff");
+  const up = f % 2 === 0;
+  V.box(0, 1, z + (up ? 3 : 1), 2, 1, 2, "#b8f2ff");
+  V.box(5, 1, z + (up ? 3 : 1), 2, 1, 2, "#b8f2ff");
+  V.set(3, 1, z - 1, pose === "attack" ? "#a6ff9a" : "#7cf08a");
+  return { voxels: V.list(), mount: [3, 2, z - 1] };
+}
+function fox(pose, f) {
+  const V = new Voxels(),
+    fur = "#d06a28",
+    cream = "#f2dcc0",
+    dash = pose === "attack" ? 2 : 0,
+    step = pose === "run" ? f % 4 : 0;
+  [[1, 1], [1, 3], [6, 1], [6, 3]].forEach(([x, y], i) => leg(V, x + dash + (pose === "run" ? ((i + step) % 2 ? 1 : -1) : 0), y, 0, 2, "#3a2418"));
+  V.box(1 + dash, 1, 2, 6, 3, 2, fur);
+  V.box(2 + dash, 3, 2, 4, 1, 1, cream);
+  V.box(6 + dash, 1, 3, 3, 3, 3, fur);
+  V.box(9 + dash, 2, 3, 2, 2, 1, cream);
+  V.set(10 + dash, 3, 3, "#1a120e");
+  V.set(7 + dash, 3, 5, "#2a1a10");
+  V.set(6 + dash, 1, 6, fur);
+  V.set(8 + dash, 1, 6, fur);
+  // smouldering tail
+  V.box(-2 + dash, 2, 3, 3, 1, 2, fur);
+  V.box(-3 + dash, 2, 4, 1, 1, 2, f % 2 ? "#ffb05e" : "#ff8a3a");
+  V.set(-3 + dash, 2, 6, f % 3 ? "#ffe08a" : "#ff6a3a");
+  return { voxels: V.list(), mount: [3.5 + dash, 2, 5] };
+}
+export const MODELS = { unit, hound, cat, tortoise, crow, golem, guarddog, scavenger, fairy, fox };
 export const POSES = { idle: 2, run: 4, attack: 2 };
 
 const BAKES = new Map();

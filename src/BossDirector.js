@@ -1,4 +1,4 @@
-import { BOSS_SCHEDULE, rollPotion } from "./data.js?v=3.0.1";
+import { BOSS_SCHEDULE, rollPotion } from "./data.js?v=3.1.0";
 // This clock deliberately uses elapsed simulation time, never mode.pace or the countdown display.
 export class BossDirector {
   constructor(game) {
@@ -23,6 +23,7 @@ export class BossDirector {
       this.suppressUntil = timestamp + 6;
       const boss = g.enemies.spawn(entry.type);
       if (boss) {
+        g.bots?.onBoss?.();
         boss.timed = true;
         boss.encounter = ++this.index;
         this.events.push({

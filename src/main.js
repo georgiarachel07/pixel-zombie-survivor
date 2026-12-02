@@ -1,24 +1,27 @@
-import { Player } from "./Player.js?v=3.0.1";
-import { EnemyManager } from "./EnemyManager.js?v=3.0.1";
-import { WeaponSystem } from "./WeaponSystem.js?v=3.0.1";
-import { PickupManager } from "./PickupManager.js?v=3.0.1";
-import { FXManager } from "./FXManager.js?v=3.0.1";
-import { World } from "./World.js?v=3.0.1";
-import { Save } from "./Save.js?v=3.0.1";
-import { UI } from "./UI.js?v=3.0.1";
-import { AudioManager } from "./Audio.js?v=3.0.1";
-import { Input } from "./Input.js?v=3.0.1";
-import { ClassSkills } from "./ClassSkills.js?v=3.0.1";
-import { BossDirector } from "./BossDirector.js?v=3.0.1";
-import { drawHero, drawSprite } from "./Sprites.js?v=3.0.1";
-import { HEROES, MODES, PORTAL_ROUTE, DIFFICULTY } from "./data.js?v=3.0.1";
-import { AmbientManager } from "./AmbientManager.js?v=3.0.1";
-import { Multiplayer } from "./Multiplayer.js?v=3.0.1";
-import { Weather } from "./Weather.js?v=3.0.1";
-import { PetManager } from "./PetManager.js?v=3.0.1";
-import { RobotManager } from "./RobotManager.js?v=3.0.1";
-import { STANCES } from "./data.js?v=3.0.1";
-import { prewarm, PREWARM_KEYS } from "./FXManager.js?v=3.0.1";
+import { Player } from "./Player.js?v=3.1.0";
+import { EnemyManager } from "./EnemyManager.js?v=3.1.0";
+import { WeaponSystem } from "./WeaponSystem.js?v=3.1.0";
+import { PickupManager } from "./PickupManager.js?v=3.1.0";
+import { FXManager } from "./FXManager.js?v=3.1.0";
+import { World } from "./World.js?v=3.1.0";
+import { Save } from "./Save.js?v=3.1.0";
+import { UI } from "./UI.js?v=3.1.0";
+import { AudioManager } from "./Audio.js?v=3.1.0";
+import { Input } from "./Input.js?v=3.1.0";
+import { ClassSkills } from "./ClassSkills.js?v=3.1.0";
+import { BossDirector } from "./BossDirector.js?v=3.1.0";
+import { drawHero, drawSprite } from "./Sprites.js?v=3.1.0";
+import { HEROES, MODES, PORTAL_ROUTE, DIFFICULTY } from "./data.js?v=3.1.0";
+import { AmbientManager } from "./AmbientManager.js?v=3.1.0";
+import { Multiplayer } from "./Multiplayer.js?v=3.1.0";
+import { Weather } from "./Weather.js?v=3.1.0";
+import { PetManager } from "./PetManager.js?v=3.1.0";
+import { RobotManager } from "./RobotManager.js?v=3.1.0";
+import { STANCES } from "./data.js?v=3.1.0";
+import { StoryManager } from "./StoryManager.js?v=3.1.0";
+import { BotManager, PLAYER_BLEEDOUT } from "./BotManager.js?v=3.1.0";
+import { RescueManager } from "./RescueManager.js?v=3.1.0";
+import { prewarm, PREWARM_KEYS } from "./FXManager.js?v=3.1.0";
 
 export class Game {
   constructor() {
@@ -46,6 +49,7 @@ export class Game {
     this.toastTime = 0;
     this.errors = [];
     this.multiplayer = new Multiplayer(this);
+    this.story = new StoryManager(this);
     this.ui.menu();
     // Loading screen: bake PixelFX animations behind a progress bar so the first potion/robot/portal
     // never hitches. The splash also hides after 6 s no matter what, so the menu is never blocked.
@@ -88,6 +92,19 @@ export class Game {
     this.mode = MODES[modeId];
     this.difficulty = DIFFICULTY[this.save.data.settings.difficulty] || DIFFICULTY.normal;
     this.player = new Player(hero, this.save.data.shop);
+    // v3.1 Evacuation Center facilities feed permanent run bonuses.
+    const fac = this.save.data.evac?.facilities || {};
+    this.facilities = fac;
+    this.player.maxHp += (fac.infirmary || 0) * 10;
+    this.player.hp = this.player.maxHp;
+    this.player.healBonus = 1 + (fac.infirmary || 0) * 0.1;
+    this.player.attack *= 1 + (fac.armory || 0) * 0.04;
+    this.player.baseArmor += fac.walls || 0;
+    this.forgeBonus = fac.forge || 0;
+    if (fac.forge >= 5) {
+      this.player.equip("armor", 1);
+      this.player.equip("helmet", 1);
+    }
     this.world = new World(stage);
     const spawn = this.world.safePoint(2048, 2048, this.player.radius);
     this.player.x = spawn.x;
@@ -101,6 +118,10 @@ export class Game {
     this.robots = new RobotManager(this);
     this.pets = new PetManager(this);
     this.weapons = new WeaponSystem(this);
+    const maxBots = (fac.barracks || 0) >= 2 ? 3 : 2;
+    this.bots = new BotManager(this, Math.min(maxBots, this.save.data.settings.squadBots ?? 2));
+    for (const b of this.bots.list) b.armor += fac.walls || 0;
+    this.rescue = new RescueManager(this);
     if (hero.id === "paladin") this.weapons.add("holy");
     this.skills = new ClassSkills(this);
     this.director = new BossDirector(this);
@@ -116,7 +137,8 @@ export class Game {
     this.state = "playing";
     this.input.clear();
     this.ui.begin();
-    this.toast("WASD MOVE · SPACE DASH · E COMMAND SKILL · Q SQUAD STANCE · F PORTAL", 5);
+    this.toast(this.story.dispatch(), 5);
+    this.story.banner(stage);
     try {
       await this.audio.unlock();
     } catch {
@@ -139,6 +161,17 @@ export class Game {
       this.ambient?.reset();
       this.weather?.onStage();
       this.toast(`PORTAL TRANSIT · ${next.toUpperCase()}`, 3);
+      this.story.banner(next);
+      // the squad and anyone being escorted come through the rift too
+      for (const b of this.bots?.list || []) {
+        b.x = point.x + (Math.random() - 0.5) * 40;
+        b.y = point.y + 20;
+      }
+      for (const c of this.rescue?.following || []) {
+        c.x = point.x;
+        c.y = point.y + 26;
+      }
+      if (this.rescue) this.rescue.evac = null;
     }
     // Stage transition: white-out flash, warp-in beam at the arrival point.
     this.fx.flash = 0.35;
@@ -178,6 +211,8 @@ export class Game {
     this.banked = true;
     this.state = "ended";
     this.input.clear();
+    if (won || extracted) this.evacuated = this.rescue?.extractFollowers() || 0;
+    this.blackbox = this.story?.blackbox(won, extracted);
     this.runGold = Math.floor((this.runGold + (won ? 100 * this.mode.mult : 0)) * (this.difficulty?.gold || 1));
     this.save.bank(this.runGold, this.kills);
     this.audio.suspended = false;
@@ -194,6 +229,27 @@ export class Game {
     if (this.state !== "playing") return;
     this.robots.update(dt);
     this.pets.update(dt);
+    this.bots.update(dt);
+    this.rescue.update(dt);
+    if (this.player.downed) {
+      this.player.downTime -= dt;
+      if (this.player.downTime <= 0 || !this.bots.canRevivePlayer()) {
+        this.end(false);
+        return;
+      }
+    }
+    // [E] is context-sensitive: rescue a cleared survivor, talk to a nearby bot, else class skill.
+    if (this.input.skill) {
+      if (this.rescue.interact()) this.input.skill = false;
+      else {
+        const b = this.bots.talkTarget();
+        if (b) {
+          this.bots.talk(b);
+          this.input.skill = false;
+        }
+      }
+    }
+    if (this.player.downed) this.input.skill = false;
     this.skills.update(dt);
     this.enemies.update(dt);
     if (this.state !== "playing") return;
@@ -282,10 +338,12 @@ export class Game {
     if (!ambient && p) this.weather?.drawGround(ctx, cx, cy, w, h);
     if (!ambient && p) {
       this.pickups.draw(ctx, cx, cy, this.ambientTime, w, h);
+      this.rescue.draw(ctx, cx, cy, this.ambientTime);
       this.fx.drawPlayed(ctx, cx, cy, true);
       this.enemies.draw(ctx, cx, cy, this.ambientTime, w, h);
       this.multiplayer.draw(ctx, cx, cy, this.time, drawHero, HEROES);
       this.pets.draw(ctx, cx, cy, this.time);
+      this.bots.draw(ctx, cx, cy, this.time);
       if (this.weapons.weapons.some((x) => x.id === "holy")) {
         ctx.strokeStyle = "#e4d89766";
         ctx.lineWidth = 1;
@@ -306,6 +364,19 @@ export class Game {
         );
         ctx.stroke();
       }
+      if (p.downed) {
+        ctx.save();
+        ctx.translate(Math.round(p.x - cx), Math.round(p.y - cy));
+        ctx.rotate(Math.PI / 2);
+        drawHero(ctx, p.hero, 0, 0, this.time, false, 1, 0);
+        ctx.restore();
+        ctx.fillStyle = "#18261f";
+        ctx.fillRect(p.x - cx - 14, p.y - cy - 26, 28, 3);
+        ctx.fillStyle = "#c0392b";
+        ctx.fillRect(p.x - cx - 14, p.y - cy - 26, 28 * Math.max(0, p.downTime / PLAYER_BLEEDOUT), 3);
+        ctx.fillStyle = "#a6db97";
+        ctx.fillRect(p.x - cx - 14, p.y - cy - 22, 28 * Math.min(1, (p.revive || 0) / 2.5), 2);
+      } else
       drawHero(
         ctx,
         p.hero,
@@ -374,13 +445,50 @@ export class Game {
     v.addColorStop(1, "#030a08c9");
     ctx.fillStyle = v;
     ctx.fillRect(0, 0, w, h);
-    if (!ambient && p) this.world.drawWaypoint(ctx, cx, cy, w, h, this.ambientTime);
+    if (!ambient && p) {
+      this.world.drawWaypoint(ctx, cx, cy, w, h, this.ambientTime);
+      for (const m of this.rescue?.markers() || []) drawIndicator(ctx, m, cx, cy, w, h, this.ambientTime);
+    }
     if (this.fx.flash > 0 && !this.fx.reduced) {
       ctx.fillStyle = `rgba(255,240,218,${this.fx.flash * 1.5})`;
       ctx.fillRect(0, 0, w, h);
     }
     ctx.restore();
   }
+}
+/** Edge-of-screen arrow + label for an off-screen objective (rescues, evac beacons). */
+function drawIndicator(ctx, m, cx, cy, w, h, time) {
+  const tx = m.x - cx,
+    ty = m.y - cy;
+  if (tx > 20 && ty > 20 && tx < w - 20 && ty < h - 20) return;
+  const mx = w / 2,
+    my = h / 2,
+    a = Math.atan2(ty - my, tx - mx),
+    k = Math.min((w / 2 - 26) / Math.abs(Math.cos(a) || 1e-6), (h / 2 - 26) / Math.abs(Math.sin(a) || 1e-6)),
+    ax = mx + Math.cos(a) * k,
+    ay = my + Math.sin(a) * k,
+    pulse = 1 + Math.sin(time * 7) * 0.18;
+  ctx.save();
+  ctx.translate(ax, ay);
+  ctx.rotate(a);
+  ctx.scale(pulse, pulse);
+  ctx.fillStyle = "#1e1b24dd";
+  ctx.beginPath();
+  ctx.moveTo(12, 0);
+  ctx.lineTo(-8, -9);
+  ctx.lineTo(-8, 9);
+  ctx.fill();
+  ctx.fillStyle = m.color;
+  ctx.beginPath();
+  ctx.moveTo(9, 0);
+  ctx.lineTo(-6, -6);
+  ctx.lineTo(-6, 6);
+  ctx.fill();
+  ctx.restore();
+  ctx.font = "bold 8px monospace";
+  ctx.fillStyle = m.color;
+  const dist = Math.round(Math.hypot(tx - mx, ty - my) / 16);
+  ctx.fillText(`${m.label} ${dist}m`, Math.max(4, Math.min(w - 54, ax - 22)), Math.max(10, Math.min(h - 4, ay + (ay > h / 2 ? -14 : 18))));
 }
 const game = new Game();
 // Read-only diagnostic snapshot for local QA; no debug cheats exposed to public play.
@@ -397,6 +505,9 @@ Object.defineProperty(window, "deadwoodDiagnostics", {
     gear: game.player ? { ...game.player.gear } : null,
     buffs: game.player ? { ...game.player.buffs } : null,
     critters: game.ambient?.count || 0,
+    bots: game.bots ? game.bots.list.map((b) => ({ id: b.id, hp: Math.ceil(b.hp), downed: b.downed, dead: b.dead })) : [],
+    rescue: game.rescue ? { trapped: !!game.rescue.trapped, following: game.rescue.following.length, delivered: game.rescue.delivered, evac: !!game.rescue.evac } : null,
+    downed: !!game.player?.downed,
     squad: game.pets ? game.pets.all().map((c) => ({ id: c.id, mounts: game.weapons.mountsOf(c).map((w) => w.id) })) : [],
     stance: game.stance,
     weather: game.weather ? { kind: game.weather.kind, intensity: +game.weather.intensity.toFixed(2) } : null,

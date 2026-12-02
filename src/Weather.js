@@ -1,4 +1,4 @@
-import { baked, PAD } from "./FXManager.js?v=3.0.1";
+import { baked, PAD } from "./FXManager.js?v=3.1.0";
 // Dynamic weather. Rain starts and stops at random mid-run on outdoor stages; graveyard and city can turn
 // stormy (heavier rain + lightning). Visuals only: the PixelFX rain loop is drawn as a screen overlay (its
 // translucent sky wash doubles as the darker, cooler lighting), puddles form on the ground in world space,

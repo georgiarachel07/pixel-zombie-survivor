@@ -1,5 +1,5 @@
-import { segmentRect } from "./Combat.js?v=3.0.1";
-import { baked, drawBakedFrame } from "./FXManager.js?v=3.0.1";
+import { segmentRect } from "./Combat.js?v=3.1.0";
+import { baked, drawBakedFrame } from "./FXManager.js?v=3.1.0";
 // Deterministic per-cell noise for stage layout (same city every run, no Math.random in build()).
 const hash2 = (x, y) => Math.abs(Math.sin(x * 127.1 + y * 311.7) * 43758.5453) % 1;
 export const CITY_ROADS = [1088, 1568, 2048, 2528, 3008];

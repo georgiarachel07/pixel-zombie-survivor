@@ -645,6 +645,58 @@ export const PETS = {
     speed: 110,
   },
 };
+// v3.1 utility pets: they still carry weapon mounts, plus a signature behaviour.
+Object.assign(PETS, {
+  guarddog: {
+    name: "Tactical Hound",
+    cost: 200,
+    trait: "guard",
+    traitDesc: "Tackles fast zombies (stun + damage). Barks when a boss or a stranded survivor is near.",
+    desc: "A vested guard dog trained by the quarantine units. Hates runners.",
+    affinity: ["melee"],
+    speed: 165,
+  },
+  scavenger: {
+    name: "Scavenger Drone",
+    cost: 280,
+    trait: "scavenge",
+    traitDesc: "Hauls in distant gems, coins and potions; flashes to blind nearby zombies.",
+    desc: "A crow-shaped salvage drone. Shiny things go missing around it.",
+    affinity: ["gun"],
+    speed: 180,
+    flying: true,
+  },
+  fairy: {
+    name: "Medic Fairy",
+    cost: 380,
+    trait: "medic",
+    traitDesc: "Pulses a healing aura for you and squad bots; drops a medkit when you fall below 35% HP.",
+    desc: "A tiny winged medi-bot from the Evac Center infirmary. Hums lullabies.",
+    affinity: ["magic"],
+    speed: 170,
+    flying: true,
+  },
+  fox: {
+    name: "Ember Fox",
+    cost: 320,
+    trait: "pyro",
+    traitDesc: "Dashes through crowds, leaving a trail of pixel fire that burns over time.",
+    desc: "A fox from the fortress vent. Its tail never quite stops smouldering.",
+    affinity: ["magic", "melee"],
+    speed: 175,
+  },
+});
+// v3.1 Evacuation Center facilities: bought with scrap (from rescues) + gold, gated by survivors sheltered.
+export const FACILITIES = {
+  walls: { name: "Walls & Watchtower", desc: "+1 armor for you and squad bots per level.", icon: "🛡" },
+  infirmary: { name: "Infirmary", desc: "+10 max HP per level; healing potions +10% per level.", icon: "✚" },
+  armory: { name: "Armory", desc: "+4% weapon damage per level.", icon: "⚔" },
+  forge: { name: "Forge", desc: "Better armor/helmet tiers drop; Lv5 starts runs in Tier 1 gear.", icon: "⚒" },
+  barracks: { name: "Barracks", desc: "Squad bots +15% HP and damage per level; Lv2 unlocks a 3rd bot; Lv3 issues them armor.", icon: "⛺" },
+  workshop: { name: "Kennel Workshop", desc: "Pets and robots attack 5% faster per level.", icon: "⚙" },
+  radio: { name: "Radio Tower", desc: "Distress calls 12% more often per level; Lv3 adds +1 scrap per rescue.", icon: "📡" },
+};
+export const facilityCost = (level) => ({ scrap: 2 + level * 2, gold: 60 * (level + 1), rescued: level * 2 });
 export const PET_SLOT_COST = 400;
 export const PET_UPGRADE_BASE = 120;
 export const STANCES = {

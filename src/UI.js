@@ -16,10 +16,13 @@ import {
   PET_SLOT_COST,
   PET_UPGRADE_BASE,
   WEAPON_FAMILY,
-} from "./data.js?v=3.0.1";
-import { voxelFrame, drawVoxel } from "./VoxelModels.js?v=3.0.1";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.0.1";
-import { drawHero, drawEnemySprite } from "./Sprites.js?v=3.0.1";
+  FACILITIES,
+  facilityCost,
+} from "./data.js?v=3.1.0";
+import { BACKSTORIES } from "./story.js?v=3.1.0";
+import { voxelFrame, drawVoxel } from "./VoxelModels.js?v=3.1.0";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.1.0";
+import { drawHero, drawEnemySprite } from "./Sprites.js?v=3.1.0";
 export const clock = (t) =>
   `${Math.floor(Math.max(0, t) / 60)
     .toString()
@@ -85,13 +88,15 @@ export class UI {
     document.querySelector("#command").hidden = true;
     document.querySelector("#arena").classList.remove("playing", "expanded");
     this.show(
-      `<div class="menu"><div class="eyeline">NO RESCUE IS COMING</div><h1>DEADWOOD<br><span>SIGNAL.</span></h1><p class="intro">The last transmission went silent.<br>Now the dead are listening.<br>Build your arsenal. Survive the night.</p><div class="menu-actions"><button class="primary" id="deploy">DEPLOY SURVIVOR →</button><button id="shop">UPGRADE SHOP</button><button id="guide">FIELD GUIDE</button><button id="journal">FIELD JOURNAL · ${Object.keys(g.save.data.journal).filter((k) => JOURNAL[k]).length}/${Object.keys(JOURNAL).length}</button><button id="settings">SETTINGS</button><button id="coop">CO-OP LOBBY${g.multiplayer?.connected ? " · " + g.multiplayer.peers.size + " ONLINE" : ""}</button></div><div class="meta-line">${g.save.data.runs} RUNS &nbsp; / &nbsp; <b>${g.save.data.gold} GOLD</b> &nbsp; / &nbsp; BEST ${g.save.data.bestKills} KILLS</div></div>`,
+      `<div class="menu"><div class="eyeline">NO RESCUE IS COMING</div><h1>DEADWOOD<br><span>SIGNAL.</span></h1><p class="intro">The last transmission went silent.<br>Now the dead are listening.<br>Build your arsenal. Survive the night.</p><div class="menu-actions"><button class="primary" id="deploy">DEPLOY SURVIVOR →</button><button id="shop">UPGRADE SHOP</button><button id="guide">FIELD GUIDE</button><button id="journal">FIELD JOURNAL · ${Object.keys(g.save.data.journal).filter((k) => JOURNAL[k]).length}/${Object.keys(JOURNAL).length}</button><button id="evac">EVACUATION CENTER · ${g.save.data.evac?.rescued || 0} SHELTERED</button><button id="settings">SETTINGS</button><button id="prologue">PROLOGUE</button><button id="coop">CO-OP LOBBY${g.multiplayer?.connected ? " · " + g.multiplayer.peers.size + " ONLINE" : ""}</button></div><div class="meta-line">${g.save.data.runs} RUNS &nbsp; / &nbsp; <b>${g.save.data.gold} GOLD</b> &nbsp; / &nbsp; BEST ${g.save.data.bestKills} KILLS</div></div>`,
     );
     this.overlay.querySelector("#deploy").onclick = () => this.select();
     this.overlay.querySelector("#shop").onclick = () => this.shop();
     this.overlay.querySelector("#guide").onclick = () => this.guide();
     this.overlay.querySelector("#coop").onclick = () => this.lobby();
     this.overlay.querySelector("#journal").onclick = () => this.journal();
+    this.overlay.querySelector("#evac").onclick = () => this.evacCenter();
+    this.overlay.querySelector("#prologue").onclick = () => g.story.prologue(() => this.menu());
     this.overlay.querySelector("#settings").onclick = () => this.settings(() => this.menu());
     g.audio.setTrack?.("menu");
   }
@@ -185,7 +190,7 @@ export class UI {
         },
       ).join(
         "",
-      )}</div><div class="hero-info"><div><strong>${hero.name}</strong><p>${hero.desc}</p><p class="class-skill-preview">Signature weapon: <b>${WEAPONS[hero.weapon].name}</b> (in your hands). Squad: Unit-7 + ${g.save.data.pets.loadout.map((id) => PETS[id].name).join(" + ")}.</p><p class="class-skill-preview"><b>[E] ${CLASS_SKILLS[hero.id].name}</b> · ${CLASS_SKILLS[hero.id].cool}s<br>${CLASS_SKILLS[hero.id].desc}</p></div><small class="muted">${hero.hp} HP<br>${hero.speed} SPEED</small></div><div class="select-row"><label>STAGE<select id="stage">${Object.entries(
+      )}</div><div class="hero-info"><div><strong>${hero.name}</strong><p>${hero.desc}</p><p class="backstory">“${BACKSTORIES[hero.id] || ""}”</p><p class="class-skill-preview">Signature weapon: <b>${WEAPONS[hero.weapon].name}</b> (in your hands). Squad: Unit-7 + ${g.save.data.pets.loadout.map((id) => PETS[id].name).join(" + ")}.</p><p class="class-skill-preview"><b>[E] ${CLASS_SKILLS[hero.id].name}</b> · ${CLASS_SKILLS[hero.id].cool}s<br>${CLASS_SKILLS[hero.id].desc}</p></div><small class="muted">${hero.hp} HP<br>${hero.speed} SPEED</small></div><div class="select-row"><label>STAGE<select id="stage">${Object.entries(
         STAGES,
       )
         .map(
@@ -236,8 +241,10 @@ export class UI {
       g.expanded = !g.expanded;
       e.target.textContent = `Larger arena: ${g.expanded ? "on" : "off"}`;
     };
-    this.overlay.querySelector("#start").onclick = () =>
-      g.start(this.hero, this.stage, this.mode);
+    this.overlay.querySelector("#start").onclick = () => {
+      if (!g.story.seenPrologue) g.story.prologue(() => g.start(this.hero, this.stage, this.mode));
+      else g.start(this.hero, this.stage, this.mode);
+    };
   }
   shop(tab = "upgrades") {
     const g = this.game,
@@ -342,7 +349,7 @@ export class UI {
         .map((s) => s.name + ": " + s.desc)
         .join(
           "<br>",
-        )}</p><p><b>Squad &amp; companions</b><br>You wield your class's signature weapon yourself. Unit-7 (your Assistant Robot) and the pets you deploy from the Pet Kennel can carry any weapon you unlock: at level-up, choose yourself or a companion, and matching a pet's trait adds a bonus. <b>Q</b> switches stance: GUARD keeps the squad close, HUNT sends them after nearby zombies. The Aegis Shield orbits plates that block shots and spends charges to absorb hits.</p><p><b>Loot &amp; gear</b><br>Zombies drop potions (Health Tonic, Grand Elixir, Haste, Iron Skin, Lodestone, Berserker) and Tier 1–3 armor and helmets. Higher tiers grow more common as the night goes on; tanks drop more. Better gear equips automatically, and duplicates are salvaged for gold. Bosses always leave a reward chest (Tier 2–3 gear, rare potions, a key and gold) plus a burst of XP. Equipment and active potions show under your HP bar.</p><p><b>Portals</b><br>Holding a key forms a portal beside you. It glows <b>[F]</b> when you're in range, and an edge arrow points to the nearest portal off-screen. Spending a key opens the rift. Transit follows the route Forest → Dungeon → Graveyard → Volcano → Base → Ruined City.</p><p><b>Bosses &amp; weather</b><br>Every boss attack is telegraphed on the ground (red, or green for toxic): leave the zone or dash through shockwave rings. Rain and storms come and go on outdoor stages and are purely visual; turn weather off in Settings.</p><p><b>Critters</b><br>Bats, birds and butterflies are scenery. Flying skulls and eyeballs flash before they swoop: dodge or dash through them to pop them for XP.</p><p>Carry up to six weapons. Weapons and passives reach level 5. Collect a boss chest with a max-level weapon and its matching passive to evolve it.</p><p><b>Evolution recipes</b><br>${Object.values(
+        )}</p><p><b>The Ashen Rift</b><br>A collider accident tore open a rift over Deadwood Ridge; the ash it shed raised the dead. Six sectors are quarantined. The Evacuation Center at the valley's edge is the last safe zone. Rescue anyone you can.</p><p><b>Squad bots &amp; rescues</b><br>Up to three AI survivors fight beside you (Settings → Squad bots). They kite, focus bosses, toss you potions below 40% HP, revive anyone downed (stand next to a downed bot to revive it), and talk: press <b>E</b> next to a bot when no zombies are close. If you fall while a bot still stands, you go down instead of dying. Distress calls appear on the minimap and screen edge: clear the zombies, press <b>E</b> to rescue, then escort the survivor into the green EVAC beacon for gold, scrap and loot.</p><p><b>Squad &amp; companions</b><br>You wield your class's signature weapon yourself. Unit-7 (your Assistant Robot) and the pets you deploy from the Pet Kennel can carry any weapon you unlock: at level-up, choose yourself or a companion, and matching a pet's trait adds a bonus. <b>Q</b> switches stance: GUARD keeps the squad close, HUNT sends them after nearby zombies. The Aegis Shield orbits plates that block shots and spends charges to absorb hits.</p><p><b>Loot &amp; gear</b><br>Zombies drop potions (Health Tonic, Grand Elixir, Haste, Iron Skin, Lodestone, Berserker) and Tier 1–3 armor and helmets. Higher tiers grow more common as the night goes on; tanks drop more. Better gear equips automatically, and duplicates are salvaged for gold. Bosses always leave a reward chest (Tier 2–3 gear, rare potions, a key and gold) plus a burst of XP. Equipment and active potions show under your HP bar.</p><p><b>Portals</b><br>Holding a key forms a portal beside you. It glows <b>[F]</b> when you're in range, and an edge arrow points to the nearest portal off-screen. Spending a key opens the rift. Transit follows the route Forest → Dungeon → Graveyard → Volcano → Base → Ruined City.</p><p><b>Bosses &amp; weather</b><br>Every boss attack is telegraphed on the ground (red, or green for toxic): leave the zone or dash through shockwave rings. Rain and storms come and go on outdoor stages and are purely visual; turn weather off in Settings.</p><p><b>Critters</b><br>Bats, birds and butterflies are scenery. Flying skulls and eyeballs flash before they swoop: dodge or dash through them to pop them for XP.</p><p>Carry up to six weapons. Weapons and passives reach level 5. Collect a boss chest with a max-level weapon and its matching passive to evolve it.</p><p><b>Evolution recipes</b><br>${Object.values(
         WEAPONS,
       )
         .filter((w) => w.name !== "Wunderwaffe")
@@ -385,6 +392,129 @@ export class UI {
     }
     this.overlay.querySelector("#back").onclick = () => this.menu();
   }
+  /** v3.1 Evacuation Center: the safe-zone hub. Spend scrap + gold to upgrade facilities. */
+  evacCenter() {
+    const g = this.game,
+      ev = g.save.data.evac;
+    this.show(
+      `<div class="panel evac"><div class="panel-head"><div><span class="tiny">THE LAST SAFE ZONE · ${ev.rescued} SURVIVORS SHELTERED</span><h2>Evacuation Center</h2></div><button id="back">Back</button></div><canvas id="evac-scene" width="320" height="140" aria-label="Evacuation Center base"></canvas><p>Scrap <b class="lime">${ev.scrap}</b> · Gold <b style="color:var(--amber)">${g.save.data.gold}</b> · Rescue survivors in the field to earn scrap and unlock higher facility levels.</p><div class="evac-grid">${Object.entries(
+        FACILITIES,
+      )
+        .map(([id, f]) => {
+          const lv = ev.facilities[id],
+            c = facilityCost(lv),
+            gated = ev.rescued < c.rescued,
+            afford = ev.scrap >= c.scrap && g.save.data.gold >= c.gold && !gated;
+          return `<div class="facility"><b>${f.icon} ${f.name} · LV ${lv}/5</b><small>${f.desc}</small><div class="pips">${"■".repeat(lv)}${"□".repeat(5 - lv)}</div>${
+            lv >= 5
+              ? `<button disabled>MAXED</button>`
+              : `<button data-fac="${id}" ${afford ? "" : "disabled"}>${gated ? `Needs ${c.rescued} sheltered` : `Upgrade · ${c.scrap} scrap · ${c.gold} gold`}</button>`
+          }</div>`;
+        })
+        .join("")}</div></div>`,
+    );
+    this.overlay.querySelector("#back").onclick = () => this.menu();
+    for (const b of this.overlay.querySelectorAll("[data-fac]"))
+      b.onclick = () => {
+        if (g.save.upgradeFacility(b.dataset.fac, facilityCost)) {
+          g.audio.effect("chest");
+          g.toast(`${FACILITIES[b.dataset.fac].name.toUpperCase()} UPGRADED`, 2);
+        }
+        this.evacCenter();
+      };
+    this.drawEvacScene(this.overlay.querySelector("#evac-scene"));
+  }
+  drawEvacScene(c) {
+    const g = this.game,
+      ev = g.save.data.evac,
+      F = ev.facilities,
+      ctx = c.getContext("2d"),
+      people = Array.from({ length: Math.min(16, ev.rescued) }, (_, i) => ({ x: 40 + ((i * 53) % 240), y: 96 + ((i * 17) % 30), v: (i % 2 ? 1 : -1) * (6 + (i % 3) * 3), look: i % 4 }));
+    ctx.imageSmoothingEnabled = false;
+    const plan = [
+      ["infirmary", 40, 64, "#e8e4dc", "#c0392b"],
+      ["armory", 96, 60, "#6b6f6a", "#3a3f3a"],
+      ["forge", 150, 64, "#5a4a3a", "#ff8a3a"],
+      ["barracks", 204, 60, "#5d6b4a", "#3f5a3a"],
+      ["workshop", 258, 64, "#5d6670", "#8de6ff"],
+    ];
+    const t0 = performance.now(),
+      loop = (now) => {
+        if (!c.isConnected) return;
+        const t = (now - t0) / 1000;
+        ctx.fillStyle = "#1e1b24";
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.fillStyle = "#2c3a2e";
+        ctx.fillRect(0, 78, c.width, 62);
+        ctx.fillStyle = "#35463a";
+        for (let i = 0; i < 40; i++) ctx.fillRect((i * 37) % 320, 82 + ((i * 13) % 54), 2, 1);
+        // walls & watchtower grow with level
+        const wl = F.walls;
+        ctx.fillStyle = "#4a4f4a";
+        ctx.fillRect(0, 70, c.width, 6 + wl * 2);
+        ctx.fillStyle = "#6b716a";
+        for (let x = 0; x < c.width; x += 10) ctx.fillRect(x, 66 - wl, 6, 4 + wl);
+        if (wl > 0) {
+          ctx.fillStyle = "#3a3f3a";
+          ctx.fillRect(8, 30 - wl * 4, 12, 44 + wl * 4);
+          ctx.fillStyle = "#8a6a3a";
+          ctx.fillRect(4, 26 - wl * 4, 20, 5);
+          ctx.fillStyle = ((t * 2) | 0) % 2 ? "#ffd27a" : "#a3e635";
+          ctx.fillRect(13, 22 - wl * 4, 2, 2);
+        }
+        // radio tower with a blinking light
+        const rl = F.radio;
+        ctx.fillStyle = "#5d6670";
+        ctx.fillRect(300, 20 - rl * 3, 3, 58 + rl * 3);
+        for (let y = 24 - rl * 3; y < 76; y += 8) ctx.fillRect(296, y, 11, 1);
+        ctx.fillStyle = ((t * 1.5) | 0) % 2 ? "#ff5a4a" : "#5a1a1a";
+        ctx.fillRect(299, 17 - rl * 3, 5, 3);
+        // facility buildings: taller and busier with each level
+        for (const [id, x, y, wallCol, accent] of plan) {
+          const lv = F[id],
+            h = 12 + lv * 5,
+            w = 30;
+          ctx.fillStyle = "#06100a66";
+          ctx.fillRect(x - w / 2 + 3, y + 4, w, 4);
+          ctx.fillStyle = wallCol;
+          ctx.fillRect(x - w / 2, y - h + 8, w, h);
+          ctx.fillStyle = accent;
+          ctx.fillRect(x - w / 2 - 2, y - h + 4, w + 4, 5);
+          ctx.fillStyle = "#1a1d1a";
+          ctx.fillRect(x - 3, y - 2, 6, 10);
+          for (let k = 0; k < lv; k++) {
+            ctx.fillStyle = ((t * 2 + k + x) | 0) % 3 ? "#ffd27a" : "#c9a227";
+            ctx.fillRect(x - 11 + (k % 3) * 9, y - h + 12 + Math.floor(k / 3) * 7, 4, 3);
+          }
+          if (id === "forge" && lv > 0) {
+            ctx.fillStyle = "#7d786c88";
+            ctx.fillRect(x + 8, y - h - 2 - ((t * 10) % 8), 3, 3);
+          }
+          ctx.font = "7px monospace";
+          ctx.fillStyle = "#cfd8c0";
+          ctx.fillText(FACILITIES[id].name.split(" ")[0].toUpperCase(), x - 15, y + 18);
+        }
+        // sheltered survivors wandering the yard
+        for (const pp of people) {
+          let x = pp.x + Math.sin(t * 0.5 + pp.x) * 20 * Math.sign(pp.v);
+          const step = ((t * 6 + pp.x) | 0) % 2;
+          ctx.fillStyle = ["#c9a227", "#5b8bd6", "#c45b7a", "#7aa35b"][pp.look];
+          ctx.fillRect(x - 2, pp.y - 6, 4, 5);
+          ctx.fillStyle = "#e0b892";
+          ctx.fillRect(x - 2, pp.y - 10, 4, 4);
+          ctx.fillStyle = "#3a3f4a";
+          ctx.fillRect(x - 2, pp.y - 1 + step, 1, 2);
+          ctx.fillRect(x + 1, pp.y - 1 + (1 - step), 1, 2);
+        }
+        if (!ev.rescued) {
+          ctx.font = "8px monospace";
+          ctx.fillStyle = "#abb4a6";
+          ctx.fillText("The yard is empty. Bring survivors home.", 70, 118);
+        }
+        requestAnimationFrame(loop);
+      };
+    requestAnimationFrame(loop);
+  }
   /** Settings panel, reachable from the menu and the pause screen. */
   settings(back) {
     const g = this.game,
@@ -394,6 +524,7 @@ export class UI {
       `<div class="panel settings" style="max-width:480px"><div class="panel-head"><div><span class="tiny">SIGNAL CALIBRATION</span><h2>Settings</h2></div><button id="back">Back</button></div>
       <label class="slider">MUSIC VOLUME <span id="mv-val">${Math.round(st.musicVolume * 100)}%</span><input type="range" id="music-volume" min="0" max="100" value="${Math.round(st.musicVolume * 100)}"></label>
       <label class="slider">SFX VOLUME <span id="sv-val">${Math.round(st.sfxVolume * 100)}%</span><input type="range" id="sfx-volume" min="0" max="100" value="${Math.round(st.sfxVolume * 100)}"></label>
+      <label class="slider">SQUAD BOTS <span id="sb-val">${st.squadBots ?? 2}</span><input type="range" id="squad-bots" min="0" max="3" value="${st.squadBots ?? 2}"></label>
       ${check("shake", st.shake, "Screen shake")}
       ${check("reduced", st.reduced, "Reduced effects (fewer flashes, no rain overlay)")}
       ${check("weather", st.weather, "Dynamic weather")}
@@ -410,6 +541,10 @@ export class UI {
       $("#sv-val").textContent = e.target.value + "%";
       g.audio.applyVolumes?.();
       g.audio.effect("coin");
+    };
+    $("#squad-bots").oninput = (e) => {
+      g.save.setting("squadBots", Number(e.target.value));
+      $("#sb-val").textContent = e.target.value + (Number(e.target.value) === 3 && (g.save.data.evac?.facilities?.barracks || 0) < 2 ? " (3rd needs Barracks Lv2)" : "");
     };
     for (const id of ["shake", "reduced", "weather"])
       $("#" + id).onchange = (e) => {
@@ -493,9 +628,10 @@ export class UI {
     document.querySelector("#command").hidden = true;
     document.querySelector("#arena").classList.remove("playing");
     this.show(
-      `<div class="panel" style="max-width:550px"><span class="tiny">${won ? "TRANSMISSION RECEIVED" : extracted ? "EVACUATION CONFIRMED" : "SIGNAL LOST"}</span><h2>${won ? "You survived the night." : extracted ? "Live to fight again." : "The forest remembers."}</h2><p>${g.player.hero.name} · ${STAGES[g.world.stage].name} · ${g.mode.name}</p><div class="result-stats"><div><strong>${g.kills}</strong><small>ELIMINATIONS</small></div><div><strong>${clock(g.time)}</strong><small>SURVIVED</small></div><div><strong>+${Math.floor(g.runGold)}</strong><small>GOLD BANKED</small></div></div><div class="menu-actions"><button class="primary" id="retry">DEPLOY AGAIN →</button><button id="home">MAIN MENU</button></div><p>Created by Georgia Rachel · ${g.save.available ? "Progress saved on this device." : "Browser storage unavailable. Keep this tab open to retain progress."}</p></div>`,
+      `<div class="panel" style="max-width:550px"><span class="tiny">${won ? "TRANSMISSION RECEIVED" : extracted ? "EVACUATION CONFIRMED" : "SIGNAL LOST"}</span><h2>${won ? "You survived the night." : extracted ? "Live to fight again." : "The forest remembers."}</h2><p>${g.player.hero.name} · ${STAGES[g.world.stage].name} · ${g.mode.name}</p><div class="result-stats"><div><strong>${g.kills}</strong><small>ELIMINATIONS</small></div><div><strong>${clock(g.time)}</strong><small>SURVIVED</small></div><div><strong>+${Math.floor(g.runGold)}</strong><small>GOLD BANKED</small></div></div><p class="blackbox">${g.blackbox || ""}</p>${g.rescue ? `<p class="muted">Survivors evacuated this run: <b>${g.rescue.delivered}</b> · Evac Center shelters ${g.save.data.evac?.rescued || 0} · Scrap ${g.save.data.evac?.scrap || 0}</p>` : ""}<div class="menu-actions"><button class="primary" id="retry">DEPLOY AGAIN →</button><button id="to-evac">EVACUATION CENTER</button><button id="home">MAIN MENU</button></div><p>Created by Georgia Rachel · ${g.save.available ? "Progress saved on this device." : "Browser storage unavailable. Keep this tab open to retain progress."}</p></div>`,
     );
     this.overlay.querySelector("#retry").onclick = () => this.select();
+    this.overlay.querySelector("#to-evac").onclick = () => this.evacCenter();
     this.overlay.querySelector("#home").onclick = () => this.menu();
   }
   begin() {
@@ -520,6 +656,37 @@ export class UI {
         .scrollIntoView({ block: "center", behavior: "instant" }),
     );
     this.update(true);
+  }
+  /** v3.1 minimap: squad, bots, bosses, rescue/evac markers and portals within ~700 px. */
+  minimap() {
+    const g = this.game,
+      c = document.querySelector("#minimap");
+    if (!c || !g.player) return;
+    const ctx = c.getContext("2d"),
+      p = g.player,
+      R = 700,
+      s = c.width / 2 / R,
+      dot = (x, y, col, r = 1.5) => {
+        const dx = (x - p.x) * s,
+          dy = (y - p.y) * s;
+        if (Math.abs(dx) > c.width / 2 || Math.abs(dy) > c.height / 2) return;
+        ctx.fillStyle = col;
+        ctx.fillRect(Math.round(c.width / 2 + dx - r), Math.round(c.height / 2 + dy - r), r * 2, r * 2);
+      };
+    ctx.fillStyle = "#1e1b24e6";
+    ctx.fillRect(0, 0, c.width, c.height);
+    let n = 0;
+    for (const e of g.enemies.pool)
+      if (e.active && (e.boss || e.half)) dot(e.x, e.y, "#ff5a4a", 3);
+      else if (e.active && n++ < 180) dot(e.x, e.y, "#7f8a7a88", 0.5);
+    for (const o of g.world.obstacles) if (o.active && o.kind === "portal") dot(o.x + o.w / 2, o.y + o.h / 2, "#8de6e0", 2);
+    for (const b of g.bots?.list || []) if (!b.dead) dot(b.x, b.y, b.downed ? "#ff9a8a" : "#7cc0f2", 2);
+    for (const c2 of g.rescue?.civilians || []) if (c2.state === "following") dot(c2.x, c2.y, "#ffd166", 1.5);
+    const blink = ((performance.now() / 300) | 0) % 2;
+    for (const m of g.rescue?.markers() || []) if (blink || m.kind === "evac") dot(m.x, m.y, m.color, 3);
+    dot(p.x, p.y, "#ffffff", 2);
+    ctx.strokeStyle = "#a3e635";
+    ctx.strokeRect(0.5, 0.5, c.width - 1, c.height - 1);
   }
   /** Compact equipment row under the HP bar. Rebuilt only when its visible content changes. */
   gearSlots(p) {
@@ -590,6 +757,7 @@ export class UI {
           .join("");
     }
     this.gearSlots(p);
+    this.minimap();
     const bosses = g.enemies.pool.filter((e) => e.active && (e.boss || e.half)),
       el = document.querySelector("#boss-hud");
     el.hidden = !bosses.length;

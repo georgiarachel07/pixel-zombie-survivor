@@ -6,6 +6,7 @@ export const DEFAULT_SETTINGS = {
   reduced: false,
   weather: true,
   difficulty: "normal",
+  squadBots: 2,
 };
 const clamp01 = (v, d) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(1, Number(v))) : d);
 export class Save {
@@ -24,6 +25,9 @@ export class Save {
       settings: { ...DEFAULT_SETTINGS },
       // v3.0 kennel: owned pets (id → level 1–5), the pets brought on a run, and loadout slots.
       pets: { owned: { hound: 1 }, loadout: ["hound"], slots: 1 },
+      // v3.1 Evacuation Center
+      evac: { rescued: 0, scrap: 0, facilities: { walls: 0, infirmary: 0, armory: 0, forge: 0, barracks: 0, workshop: 0, radio: 0 } },
+      story: { prologue: false },
     };
     try {
       let d = JSON.parse(storage.getItem(KEY));
@@ -48,6 +52,12 @@ export class Save {
         if (Array.isArray(pets.loadout))
           this.data.pets.loadout = pets.loadout.filter((k) => this.data.pets.owned[k]).slice(0, this.data.pets.slots);
         if (!this.data.pets.loadout.length) this.data.pets.loadout = ["hound"];
+        const ev = d.evac || {};
+        this.data.evac.rescued = Math.max(0, Math.floor(Number(ev.rescued) || 0));
+        this.data.evac.scrap = Math.max(0, Math.floor(Number(ev.scrap) || 0));
+        for (const k in this.data.evac.facilities)
+          this.data.evac.facilities[k] = Math.min(5, Math.max(0, Math.floor(Number(ev.facilities?.[k]) || 0)));
+        this.data.story = { prologue: d.story?.prologue === true };
         const st = d.settings || {};
         this.data.settings = {
           musicVolume: clamp01(st.musicVolume, 1),
@@ -56,6 +66,7 @@ export class Save {
           reduced: st.reduced === true,
           weather: st.weather !== false,
           difficulty: ["easy", "normal", "hard", "nightmare"].includes(st.difficulty) ? st.difficulty : "normal",
+          squadBots: Number.isFinite(Number(st.squadBots)) ? Math.max(0, Math.min(3, Math.floor(Number(st.squadBots)))) : 2,
         };
       }
     } catch {}
@@ -87,6 +98,19 @@ export class Save {
   setting(key, value) {
     this.data.settings[key] = value;
     this.write();
+  }
+  /** Evacuation Center: upgrade a facility if scrap, gold and sheltered survivors allow. */
+  upgradeFacility(id, costFn) {
+    const ev = this.data.evac,
+      lv = ev.facilities[id];
+    if (lv === undefined || lv >= 5) return false;
+    const c = costFn(lv);
+    if (ev.scrap < c.scrap || this.data.gold < c.gold || ev.rescued < c.rescued) return false;
+    ev.scrap -= c.scrap;
+    this.data.gold -= c.gold;
+    ev.facilities[id] = lv + 1;
+    this.write();
+    return true;
   }
   /** Kennel: buy a pet (level 1). */
   buyPet(id, cost) {
