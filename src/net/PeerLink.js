@@ -26,6 +26,9 @@ export const ICE_SERVERS = [
 ];
 export const roomPeerId = (code) => `deadwood-v3-${String(code).toLowerCase()}`;
 const token = () => Math.random().toString(36).slice(2, 12);
+const browserName = (ua = globalThis.navigator?.userAgent || "") => (/firefox/i.test(ua) ? "firefox" : /safari/i.test(ua) && !/chrome|chromium|edg/i.test(ua) ? "safari" : "chrome");
+/** The PeerJS cloud closes the socket on offers/answers without the official client's fields. */
+const sdpPayload = (d, cid) => ({ sdp: { type: d.type, sdp: d.sdp }, type: "data", connectionId: cid, label: cid, reliable: true, serialization: "binary", browser: browserName(), metadata: null });
 
 class Conn {
   constructor(peerId, close) {
@@ -98,7 +101,10 @@ export class PeerLink {
       ws.onerror = () => done(new Error("SIGNALING_OFFLINE"));
       ws.onclose = () => {
         clearInterval(this.beat);
-        done(new Error("SIGNALING_OFFLINE"));
+        if (!settled) return done(new Error("SIGNALING_OFFLINE"));
+        // Lost the matchmaking socket after opening: keep the room joinable by reconnecting.
+        // (Players already connected talk directly over WebRTC and are unaffected.)
+        if (!this.closed) setTimeout(() => this.reopen(), 2000);
       };
       ws.onmessage = (e) => {
         let m;
@@ -120,6 +126,14 @@ export class PeerLink {
    * Signaling messages are queued and spaced out: the public cloud server can drop messages that arrive in
    * a burst. Offers/answers are also re-sent until acknowledged (see connect / onSignal).
    */
+  async reopen(tries = 0) {
+    if (this.closed) return;
+    try {
+      await this.open();
+    } catch (e) {
+      if (tries < 30) setTimeout(() => this.reopen(tries + 1), e.message === "ROOM_TAKEN" ? 3000 : 5000);
+    }
+  }
   signal(m) {
     (this.outbox ||= []).push(JSON.stringify(m));
     if (this.pumping) return;
@@ -200,7 +214,7 @@ export class PeerLink {
     await rec.pc.setLocalDescription(await rec.pc.createOffer());
     await this.gather(rec.pc);
     const d = rec.pc.localDescription,
-      offer = { type: "OFFER", dst: hostId, payload: { sdp: { type: d.type, sdp: d.sdp }, type: "data", connectionId: rec.cid } };
+      offer = { type: "OFFER", dst: hostId, payload: sdpPayload(d, rec.cid) };
     this.signal(offer);
     // re-send until the host answers (the cloud relay is best-effort)
     rec.retry = setInterval(() => !rec.answered && this.signal(offer), 2000);
@@ -244,7 +258,7 @@ export class PeerLink {
       await rec.pc.setLocalDescription(await rec.pc.createAnswer());
       await this.gather(rec.pc);
       const d = rec.pc.localDescription;
-      rec.answerMsg = { type: "ANSWER", dst: from, payload: { sdp: { type: d.type, sdp: d.sdp }, type: "data", connectionId: cid } };
+      rec.answerMsg = { type: "ANSWER", dst: from, payload: sdpPayload(d, cid) };
       this.signal(rec.answerMsg);
     } else if (m.type === "ANSWER") {
       const rec = this.peers.get(from);
@@ -275,6 +289,7 @@ export class PeerLink {
     rec.conn.emitClose();
   }
   close() {
+    this.closed = true;
     for (const id of [...this.peers.keys()]) {
       this.signal({ type: "LEAVE", dst: id });
       this.drop(id);

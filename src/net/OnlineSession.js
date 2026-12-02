@@ -2,10 +2,10 @@
 // The HOST runs the whole simulation (horde, bosses, loot, bots, every member's weapons and pets) and streams
 // binary snapshots ~20×/s. GUESTS move their own survivor locally (no input lag), send their position ~30×/s,
 // send button presses (E / F / Q / level-up picks) reliably, and render the host's world with smoothing.
-import { PeerLink, LocalLink, roomPeerId } from "./PeerLink.js?v=3.2.1";
-import { encodeSnapshot, decodeSnapshot, encodeInput, decodeInput } from "./NetCodec.js?v=3.2.1";
-import { HEROES, WEAPONS, GEAR, STAGES, MODES } from "../data.js?v=3.2.1";
-import { enemyColor } from "../EnemyManager.js?v=3.2.1";
+import { PeerLink, LocalLink, roomPeerId } from "./PeerLink.js?v=3.2.2";
+import { encodeSnapshot, decodeSnapshot, encodeInput, decodeInput } from "./NetCodec.js?v=3.2.2";
+import { HEROES, WEAPONS, GEAR, STAGES, MODES } from "../data.js?v=3.2.2";
+import { enemyColor } from "../EnemyManager.js?v=3.2.2";
 
 export const MAX_PLAYERS = 4;
 export const SNAPSHOT_HZ = 20;

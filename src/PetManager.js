@@ -1,6 +1,6 @@
-import { voxelFrame, drawVoxel, mountPoint } from "./VoxelModels.js?v=3.2.1";
-import { drawMounts } from "./WeaponVisuals.js?v=3.2.1";
-import { PETS, STANCES, WEAPON_FAMILY, HEROES } from "./data.js?v=3.2.1";
+import { voxelFrame, drawVoxel, mountPoint } from "./VoxelModels.js?v=3.2.2";
+import { drawMounts } from "./WeaponVisuals.js?v=3.2.2";
+import { PETS, STANCES, WEAPON_FAMILY, HEROES } from "./data.js?v=3.2.2";
 // v3.0 combat pets (bought in the Kennel) and the squad registry. Every weapon instance carries
 // `w.mount` = the id of the companion that wields it; WeaponSystem fires from that companion.
 const SLOTS = [

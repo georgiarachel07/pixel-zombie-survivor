@@ -1,7 +1,7 @@
-import { SpatialHash } from "./SpatialHash.js?v=3.2.1";
-import { BOSS_SCHEDULE, BOSS_TYPES, ENEMY_TYPES, rollTier, rollPotion } from "./data.js?v=3.2.1";
-import { drawEnemySprite } from "./Sprites.js?v=3.2.1";
-import { updateBossMove, drawTelegraphs } from "./BossMoves.js?v=3.2.1";
+import { SpatialHash } from "./SpatialHash.js?v=3.2.2";
+import { BOSS_SCHEDULE, BOSS_TYPES, ENEMY_TYPES, rollTier, rollPotion } from "./data.js?v=3.2.2";
+import { drawEnemySprite } from "./Sprites.js?v=3.2.2";
+import { updateBossMove, drawTelegraphs } from "./BossMoves.js?v=3.2.2";
 const B={panzer:[4200,42,19,34,14],margwa:[6800,46,20,38,5],george:[15000,31,22,46,9],thief:[3000,118,13,0,6],megaton:[7600,36,20,38,8],bomber:[1450,76,12,25,4],blaster:[1450,68,12,25,4]};
 const C={panzer:"#9b9d89",margwa:"#a77a88",george:"#8aacc5",thief:"#b291cf",megaton:"#bedb62",bomber:"#acc15c",blaster:"#8dd38c"}; const W=["normal","normal","normal","thrower","crawler","runner","tank","exploder"];
 export class EnemyManager {

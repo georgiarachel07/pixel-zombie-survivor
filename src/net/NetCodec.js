@@ -1,6 +1,6 @@
 // v3.2 compact binary snapshots for online co-op. The host encodes the whole battle ~20× per second;
 // guests decode it into the same managers they render with. Positions are u16 at 1/16 px precision.
-import { HEROES, WEAPONS, ENEMY_TYPES, BOSS_TYPES, POTIONS, STAGES, PASSIVES } from "../data.js?v=3.2.1";
+import { HEROES, WEAPONS, ENEMY_TYPES, BOSS_TYPES, POTIONS, STAGES, PASSIVES } from "../data.js?v=3.2.2";
 
 export const NET_VERSION = 3;
 export const HERO_IDS = HEROES.map((h) => h.id);

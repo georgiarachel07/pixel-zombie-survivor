@@ -1,4 +1,4 @@
-import { baked, drawBakedFrame } from "./FXManager.js?v=3.2.1";
+import { baked, drawBakedFrame } from "./FXManager.js?v=3.2.2";
 // Pooled ambient critters and light hazards. Visuals are PixelFX critters pre-rendered once into
 // frame caches, so dozens on screen cost one drawImage each. Harmless critters are scenery; flying
 // skulls and eyeballs telegraph, swoop once for light damage, and pop if the player dashes through.

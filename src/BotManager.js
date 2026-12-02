@@ -1,7 +1,7 @@
-import { HEROES, WEAPONS, WEAPON_FAMILY } from "./data.js?v=3.2.1";
-import { LINES, CLASS_LINES, pick } from "./story.js?v=3.2.1";
-import { drawHero } from "./Sprites.js?v=3.2.1";
-import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.2.1";
+import { HEROES, WEAPONS, WEAPON_FAMILY } from "./data.js?v=3.2.2";
+import { LINES, CLASS_LINES, pick } from "./story.js?v=3.2.2";
+import { drawHero } from "./Sprites.js?v=3.2.2";
+import { drawHeldWeapon } from "./WeaponVisuals.js?v=3.2.2";
 // v3.1 Left 4 Dead-style survivor bots. Each bot is another survivor class with its own signature
 // weapon (fired through WeaponSystem.fire), health, downed/revive state and voice. They never idle:
 // they hold formation, kite or engage, focus bosses, revive the downed (you included), toss potions

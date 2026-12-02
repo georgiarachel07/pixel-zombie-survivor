@@ -1,4 +1,4 @@
-import { GEAR, POTIONS } from "./data.js?v=3.2.1";
+import { GEAR, POTIONS } from "./data.js?v=3.2.2";
 export class Player {
   constructor(hero, meta) {
     this.hero = hero;
